@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -192,6 +193,37 @@ def _benchmark_results_dir(project_root: Path) -> Path:
     return results_dir
 
 
+def _benchmark_history_dir(project_root: Path) -> Path:
+    """Return the benchmark history directory."""
+
+    history_dir = _benchmark_results_dir(project_root) / "history"
+    history_dir.mkdir(parents=True, exist_ok=True)
+    return history_dir
+
+
+def _build_report_timestamp() -> str:
+    """Return an ISO-8601 UTC timestamp for benchmark reports."""
+
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _build_history_filename(timestamp: str) -> str:
+    """Convert an ISO timestamp into a filesystem-safe benchmark report name."""
+
+    safe_timestamp = timestamp.replace(":", "").replace("-", "")
+    safe_timestamp = safe_timestamp.replace(".000000", "").replace("T", "T")
+    return f"benchmark_{safe_timestamp}.json"
+
+
+def _prepare_report(report: dict[str, Any]) -> dict[str, Any]:
+    """Ensure the benchmark report includes stable metadata required by the history log."""
+
+    prepared = dict(report)
+    prepared.setdefault("timestamp", _build_report_timestamp())
+    prepared.setdefault("summary", {})
+    return prepared
+
+
 def write_benchmark_case_report(project_root: Path, case_report: dict[str, Any]) -> Path:
     """Persist one detailed benchmark case report."""
 
@@ -202,16 +234,44 @@ def write_benchmark_case_report(project_root: Path, case_report: dict[str, Any])
     return case_path
 
 
-def write_benchmark_report(project_root: Path, report: dict[str, Any]) -> Path:
-    """Persist the latest benchmark report and per-case reports under workspace."""
+def _write_history_index(history_dir: Path, report: dict[str, Any], history_path: Path) -> Path:
+    """Append a compact entry to the benchmark history index."""
 
+    index_path = history_dir / "index.json"
+    if index_path.exists():
+        raw_entries = json.loads(index_path.read_text(encoding="utf-8"))
+        entries = raw_entries if isinstance(raw_entries, list) else []
+    else:
+        entries = []
+
+    entry = {
+        "timestamp": report.get("timestamp", ""),
+        "model": report.get("model", ""),
+        "summary": report.get("summary", {}),
+        "case_count": report.get("case_count", 0),
+        "history_file": history_path.name,
+    }
+    entries.insert(0, entry)
+    index_path.write_text(json.dumps(entries, indent=2, ensure_ascii=True), encoding="utf-8")
+    return index_path
+
+
+def write_benchmark_report(project_root: Path, report: dict[str, Any]) -> Path:
+    """Persist latest, historical, and per-case benchmark reports under workspace."""
+
+    prepared_report = _prepare_report(report)
     results_dir = _benchmark_results_dir(project_root)
-    for case_report in report.get("results", []):
+    for case_report in prepared_report.get("results", []):
         if isinstance(case_report, dict):
             write_benchmark_case_report(project_root, case_report)
-    results_dir = project_root / "workspace" / "benchmark_results"
+
     report_path = results_dir / "latest.json"
-    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=True), encoding="utf-8")
+    report_path.write_text(json.dumps(prepared_report, indent=2, ensure_ascii=True), encoding="utf-8")
+
+    history_dir = _benchmark_history_dir(project_root)
+    history_path = history_dir / _build_history_filename(str(prepared_report.get("timestamp", "")))
+    history_path.write_text(json.dumps(prepared_report, indent=2, ensure_ascii=True), encoding="utf-8")
+    _write_history_index(history_dir, prepared_report, history_path)
     return report_path
 
 
@@ -235,6 +295,7 @@ def main(argv: list[str] | None = None) -> int:
     results = [run_benchmark_case(base_config, case["id"], case["idea"]) for case in cases]
     report = {
         "benchmark_name": "software-factory-beta-v2-minimal",
+        "timestamp": _build_report_timestamp(),
         "case_count": len(results),
         "use_mock_llm": base_config.use_mock_llm,
         "model": base_config.ollama_model,
