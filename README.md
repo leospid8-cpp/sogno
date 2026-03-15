@@ -37,6 +37,14 @@ tests/test_main.py
 requirements.txt  # opzionale
 ```
 
+Contratto minimo del progetto generato:
+
+- `main.py` deve definire `def main(argv=None) -> int`
+- `main.py` deve usare `argparse`
+- `main.py` deve rispondere a `--help`
+- `main.py` deve includere `if __name__ == "__main__": raise SystemExit(main())`
+- `tests/test_main.py` deve testare solo il contratto stabile: import del modulo `main`, esecuzione di `main()`/help e smoke test del CLI
+
 ## Struttura del repository
 
 ```text
@@ -99,7 +107,8 @@ python -m unittest discover -s tests -v
 Il Reviewer della v1 esegue controlli locali aggiuntivi:
 
 - verifica sintattica dei file Python generati
-- verifica che `main.py` sia eseguibile
+- verifica che `main.py` rispetti il contratto minimo
+- verifica che `main.py --help` funzioni
 - esecuzione dei test del progetto generato quando presenti
 
 ## Benchmark locale v2 minima

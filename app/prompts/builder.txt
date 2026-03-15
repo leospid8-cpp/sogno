@@ -33,3 +33,7 @@ Rules:
 - keep the generated project small and executable
 - only write files that belong to the current task
 - the supported file paths in v0 are only: main.py, README.md, tests/test_main.py, requirements.txt
+- main.py must always define `def main(argv=None) -> int`
+- main.py must use argparse and support `--help`
+- main.py must end with `if __name__ == "__main__": raise SystemExit(main())`
+- tests/test_main.py must only test the stable contract: import of main, execution of main/help, and a CLI smoke test

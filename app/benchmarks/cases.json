@@ -1,0 +1,23 @@
+[
+  {
+    "id": "books_cli",
+    "idea": "crea un piccolo CLI per gestire una lista di libri"
+  },
+  {
+    "id": "notes_cli",
+    "idea": "crea un piccolo CLI per gestire note locali con aggiunta e visualizzazione"
+  },
+  {
+    "id": "expenses_cli",
+    "idea": "crea un piccolo CLI per registrare spese e mostrare il totale"
+  },
+  {
+    "id": "tasks_cli",
+    "idea": "crea un piccolo CLI per gestire una todo list con completamento dei task"
+  },
+  {
+    "id": "contacts_cli",
+    "idea": "crea un piccolo CLI per gestire una lista di contatti locali"
+  }
+]
+
