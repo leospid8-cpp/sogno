@@ -24,6 +24,8 @@ Il workflow e' orchestrato da LangGraph e usa un loop con massimo 3 tentativi pe
 - nessun database esterno
 - nessun frontend complesso
 
+Modello consigliato: `qwen2.5-coder:3b`
+
 ## Perimetro v1
 
 La v1 supporta solo piccoli CLI Python con struttura semplice e controllata. Non supporta web app, database, architetture multi-file arbitrarie o package applicativi liberamente inventati dal modello.
@@ -85,8 +87,8 @@ Avvia Ollama e assicurati che il modello configurato sia disponibile:
 
 ```bash
 ollama serve
-ollama pull llama3.1:8b
-set OLLAMA_MODEL=llama3.1:8b
+ollama pull qwen2.5-coder:3b
+set OLLAMA_MODEL=qwen2.5-coder:3b
 set OLLAMA_BASE_URL=http://127.0.0.1:11434
 python -m app.main "crea un piccolo CLI per gestire una lista di libri"
 ```
@@ -130,6 +132,10 @@ python -m app.benchmark --mock
 Esecuzione benchmark con Ollama reale:
 
 ```bash
+ollama serve
+ollama pull qwen2.5-coder:3b
+set OLLAMA_MODEL=qwen2.5-coder:3b
+set OLLAMA_BASE_URL=http://127.0.0.1:11434
 python -m app.benchmark
 ```
 
