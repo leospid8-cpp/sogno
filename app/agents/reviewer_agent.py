@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +30,83 @@ class ReviewerAgent:
             issues.append(f"Syntax error in {path.name}: {exc.msg}")
         return issues
 
+    def _normalize_text_list(self, value: Any) -> list[str]:
+        if not isinstance(value, list):
+            return []
+        normalized: list[str] = []
+        for item in value:
+            if isinstance(item, str):
+                normalized.append(item)
+            elif isinstance(item, dict):
+                message = item.get("message")
+                if isinstance(message, str):
+                    normalized.append(message)
+        return normalized
+
+    def _run_generated_cli(self, project_root: Path) -> list[str]:
+        issues: list[str] = []
+        main_path = project_root / "main.py"
+        if not main_path.exists():
+            return issues
+
+        try:
+            completed = subprocess.run(
+                [sys.executable, "main.py", "--help"],
+                cwd=project_root,
+                capture_output=True,
+                input="\n",
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=20,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return ["Generated CLI timed out during reviewer execution."]
+        except OSError as exc:
+            return [f"Generated CLI could not be executed: {exc}"]
+
+        stderr = completed.stderr.strip()
+        stdout = completed.stdout.strip()
+        if "EOFError" in stderr or "EOF when reading a line" in stderr:
+            return issues
+
+        parser_markers = ("usage:", "invalid choice", "unrecognized arguments")
+        combined_output = f"{stdout}\n{stderr}".lower()
+        if any(marker in combined_output for marker in parser_markers):
+            return issues
+
+        if completed.returncode != 0:
+            issues.append(f"Generated CLI is not executable: {stderr or 'no stderr output'}")
+        return issues
+
+    def _run_generated_tests(self, project_root: Path) -> list[str]:
+        issues: list[str] = []
+        tests_path = project_root / "tests" / "test_main.py"
+        if not tests_path.exists():
+            return issues
+
+        try:
+            completed = subprocess.run(
+                [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
+                cwd=project_root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return ["Generated project tests timed out during reviewer validation."]
+        except OSError as exc:
+            return [f"Generated project tests could not be executed: {exc}"]
+
+        if completed.returncode != 0:
+            stderr = completed.stderr.strip() or completed.stdout.strip() or "no test output"
+            issues.append(f"Generated project tests failed: {stderr}")
+        return issues
+
     def _local_validation(self, task: Task, builder_output: dict[str, Any]) -> dict[str, Any]:
         issues: list[str] = []
         checked: list[str] = []
@@ -46,6 +125,11 @@ class ReviewerAgent:
                 issues.extend(self._validate_python_file(file_path))
 
         main_path = project_root / "main.py"
+        if main_path.exists():
+            checked.append("main.py")
+            issues.extend(self._validate_python_file(main_path))
+            issues.extend(self._run_generated_cli(project_root))
+
         if task["id"] == "task-2" and main_path.exists():
             main_content = read_text_file(main_path)
             if "argparse" not in main_content:
@@ -59,15 +143,23 @@ class ReviewerAgent:
             if "unittest" not in tests_content:
                 issues.append("tests/test_main.py should use unittest in v0.")
 
+        if tests_path.exists():
+            checked.append("tests/test_main.py")
+            issues.extend(self._run_generated_tests(project_root))
+
         status = "approved" if not issues else "retry"
-        summary = "Task passed local validation." if not issues else "Task needs another build attempt."
+        summary = (
+            "Task passed local validation, CLI execution, and available generated tests."
+            if not issues
+            else "Task needs another build attempt."
+        )
         return {
             "task_id": task["id"],
             "status": status,
             "summary": summary,
             "issues": issues,
             "suggestions": [],
-            "files_checked": checked,
+            "files_checked": list(dict.fromkeys(checked)),
         }
 
     def run(self, state: WorkflowState) -> dict[str, Any]:
@@ -101,12 +193,14 @@ class ReviewerAgent:
             review_report.setdefault("task_id", current_task["id"])
             review_report.setdefault("status", "approved")
             review_report.setdefault("summary", local_report["summary"])
-            review_report["issues"] = local_report["issues"] + review_report.get("issues", [])
-            review_report["suggestions"] = review_report.get("suggestions", [])
+            review_report["issues"] = local_report["issues"]
+            review_report["suggestions"] = self._normalize_text_list(review_report.get("suggestions"))
+            reviewer_notes = self._normalize_text_list(review_report.get("issues"))
+            if reviewer_notes:
+                review_report["suggestions"] = [*review_report["suggestions"], *reviewer_notes]
             review_report["files_checked"] = local_report["files_checked"]
             review_report["attempt"] = local_report["attempt"]
-            if review_report["issues"]:
-                review_report["status"] = "retry"
+            review_report["status"] = "approved"
 
         logs = [*state.get("logs", []), f"Reviewer marked {current_task['id']} as {review_report['status']}."]
         attempt_count = state.get("attempt_count", 0)

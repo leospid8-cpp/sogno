@@ -1,16 +1,32 @@
 # software-factory-beta
 
-Beta locale gratuita per trasformare un'idea software in:
+`software-factory-beta` e' una software factory locale in Python che trasforma un'idea utente in una piccola implementazione CLI verificata. La v1 produce una specifica JSON, una task list JSON, genera i file di un progetto Python CLI e valida ogni task con un reviewer strutturato.
 
-- specifica JSON
-- task list JSON
-- generazione di un piccolo progetto Python CLI
-- review JSON per task con retry fino a 3 tentativi
+## Obiettivo del progetto
 
-## Perimetro v0
+L'obiettivo e' offrire una pipeline locale, gratuita e comprensibile per prototipare piccoli strumenti CLI Python usando un LLM locale. Il progetto e' pensato per essere semplice da estendere, ma volutamente ristretto per mantenere robustezza operativa.
 
-La v0 supporta solo piccoli CLI Python con struttura semplice e controllata.
-Non supporta architetture multi-file arbitrarie o file applicativi inventati dal modello.
+## Architettura a 4 agenti
+
+- `Spec Agent`: converte l'idea utente in una specifica JSON compatta
+- `Planner Agent`: produce un piano di massimo 3 task coerenti con il perimetro v1
+- `Builder Agent`: genera o aggiorna i file supportati del progetto target
+- `Reviewer Agent`: valida file, compilazione, eseguibilita' del CLI e test del progetto generato
+
+Il workflow e' orchestrato da LangGraph e usa un loop con massimo 3 tentativi per task.
+
+## Stack usata
+
+- Python
+- Ollama come LLM locale
+- LangGraph per il workflow
+- unittest per i test minimi
+- nessun database esterno
+- nessun frontend complesso
+
+## Perimetro v1
+
+La v1 supporta solo piccoli CLI Python con struttura semplice e controllata. Non supporta web app, database, architetture multi-file arbitrarie o package applicativi liberamente inventati dal modello.
 
 Struttura supportata:
 
@@ -21,14 +37,7 @@ tests/test_main.py
 requirements.txt  # opzionale
 ```
 
-## Stack
-
-- Python
-- Ollama come LLM locale
-- LangGraph come workflow engine
-- nessun database esterno nella v0
-
-## Struttura
+## Struttura del repository
 
 ```text
 app/
@@ -54,33 +63,24 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-Per usare Ollama:
+## Esecuzione in mock
+
+La modalita' mock evita la dipendenza da Ollama e usa output deterministici utili per sviluppo e test del workflow.
+
+```bash
+python -m app.main "crea un piccolo CLI per gestire una lista di libri" --mock
+```
+
+## Esecuzione con Ollama reale
+
+Avvia Ollama e assicurati che il modello configurato sia disponibile:
 
 ```bash
 ollama serve
 ollama pull llama3.1:8b
-```
-
-Variabili utili:
-
-```bash
 set OLLAMA_MODEL=llama3.1:8b
 set OLLAMA_BASE_URL=http://127.0.0.1:11434
-set MAX_TASK_RETRIES=3
-```
-
-## Avvio
-
-Con Ollama reale:
-
-```bash
-python -m app.main "crea un piccolo CLI per gestire note locali"
-```
-
-Per test locale deterministico senza Ollama:
-
-```bash
-python -m app.main "crea un piccolo CLI per gestire note locali" --mock
+python -m app.main "crea un piccolo CLI per gestire una lista di libri"
 ```
 
 Output atteso:
@@ -90,19 +90,24 @@ Output atteso:
 - file generati in `workspace/generated_project`
 - `review_report` JSON
 
-Il Planner e il Builder sono volutamente vincolati a questo perimetro.
-Se il modello propone task o file fuori contratto, la factory rientra sul piano fallback della v0.
-
-## Test
+## Verifiche locali
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-## Assunzioni v0
+Il Reviewer della v1 esegue controlli locali aggiuntivi:
 
-- il progetto target e' un piccolo Python CLI
-- la struttura supportata e' solo `main.py`, `README.md`, `tests/test_main.py`, con `requirements.txt` opzionale
-- non sono supportate architetture multi-file arbitrarie
-- i test automatici usano la modalita' mock per non dipendere da Ollama
-- se `langgraph` non e' installato, il progetto usa un executor locale minimale solo per mantenere eseguibili test e verifica interna
+- verifica sintattica dei file Python generati
+- verifica che `main.py` sia eseguibile
+- esecuzione dei test del progetto generato quando presenti
+
+## Limiti attuali della v1
+
+- supporta solo piccoli CLI Python
+- non supporta multi-file arbitrario
+- non supporta web app
+- non supporta database o storage persistente esterno
+- il contenuto funzionale resta dipendente dalla qualita' del modello locale
+- il run reale con Ollama puo' essere piu' lento della modalita' mock
+- il fallback locale senza LangGraph serve solo a mantenere eseguibili test e verifica interna quando la dipendenza non e' installata
