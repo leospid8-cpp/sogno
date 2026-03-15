@@ -171,6 +171,9 @@ class BuilderAgent:
             return fallback_files
 
         deduped: dict[str, str] = {item["path"]: item["content"] for item in normalized}
+        for path in allowed_paths:
+            if path not in deduped and path in fallback_map:
+                deduped[path] = fallback_map[path]
         return [{"path": path, "content": content} for path, content in deduped.items()]
 
     def run(self, state: WorkflowState) -> dict[str, Any]:
