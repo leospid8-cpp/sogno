@@ -8,12 +8,44 @@ from pathlib import Path
 
 from app.agents.builder_agent import _is_main_contract_valid, _is_test_contract_valid
 from app.agents.planner_agent import build_fallback_tasks, normalize_planner_tasks
+from app.agents.spec_agent import normalize_spec
 from app.config import AppConfig
 from app.graph.workflow import build_workflow
 from app.state import create_initial_state
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_spec_normalization_restricts_unsupported_scope(self) -> None:
+        raw_spec = {
+            "project_name": "book_manager",
+            "goal": "Build a CLI with pip install, sqlite storage and web dashboard",
+            "target_user": "Power users",
+            "project_type": "python_cli",
+            "core_features": [
+                "Add books from the command line",
+                "Store books in a database",
+                "Expose a web admin panel",
+            ],
+            "constraints": [
+                "Ship as a pip package",
+                "Use sqlite for persistence",
+            ],
+            "out_of_scope": [
+                "none",
+            ],
+            "acceptance_summary": [
+                "Users can install it via pip",
+                "Database persists all records",
+            ],
+        }
+
+        normalized = normalize_spec(raw_spec, "create a small books cli")
+        self.assertEqual(normalized["project_type"], "python_cli")
+        self.assertIn("No packaging or install workflow is required", normalized["constraints"])
+        self.assertIn("External databases", normalized["out_of_scope"])
+        self.assertTrue(all("database" not in item.lower() for item in normalized["core_features"]))
+        self.assertTrue(all("pip" not in item.lower() for item in normalized["acceptance_summary"]))
+
     def test_main_contract_validator_accepts_stable_contract(self) -> None:
         content = """import argparse
 

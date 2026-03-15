@@ -47,6 +47,12 @@ Contratto minimo del progetto generato:
 - `main.py` deve includere `if __name__ == "__main__": raise SystemExit(main())`
 - `tests/test_main.py` deve testare solo il contratto stabile: import del modulo `main`, esecuzione di `main()`/help e smoke test del CLI
 
+Normalizzazione della spec:
+
+- la spec viene ricondotta sempre a un piccolo CLI Python realistico
+- database, web app, packaging `pip`, integrazioni esterne e architetture arbitrarie vengono esplicitamente esclusi
+- la persistenza non viene promessa, salvo casi compatibili con il contratto CLI minimo corrente
+
 ## Struttura del repository
 
 ```text
