@@ -19,13 +19,215 @@ SUPPORTED_V0_FILES = {
 }
 
 
+def _detect_domain(goal: str) -> dict[str, Any]:
+    text = goal.lower()
+    if "book" in text or "libr" in text:
+        return {
+            "name": "books",
+            "description": "Manage a small local list of books from the command line.",
+            "commands": [
+                {
+                    "name": "add",
+                    "help": "Add a book title to the in-memory list.",
+                    "args": [('title', 'Book title to add.')],
+                    "handler": 'print(f"Added book: {args.title}")',
+                },
+                {
+                    "name": "list",
+                    "help": "List sample books.",
+                    "args": [],
+                    "handler": 'print("\\n".join(["- Deep Work", "- Clean Code", "- The Pragmatic Programmer"]))',
+                },
+                {
+                    "name": "remove",
+                    "help": "Remove a book title from the in-memory list.",
+                    "args": [('title', 'Book title to remove.')],
+                    "handler": 'print(f"Removed book: {args.title}")',
+                },
+            ],
+            "examples": [
+                "python main.py add \"Clean Code\"",
+                "python main.py list",
+                "python main.py remove \"Clean Code\"",
+            ],
+        }
+    if "note" in text:
+        return {
+            "name": "notes",
+            "description": "Manage a small local notes CLI.",
+            "commands": [
+                {
+                    "name": "add",
+                    "help": "Add a note text to the in-memory list.",
+                    "args": [('text', 'Note text to add.')],
+                    "handler": 'print(f"Added note: {args.text}")',
+                },
+                {
+                    "name": "list",
+                    "help": "List sample notes.",
+                    "args": [],
+                    "handler": 'print("\\n".join(["- Buy milk", "- Draft release notes"]))',
+                },
+                {
+                    "name": "remove",
+                    "help": "Remove a note text from the in-memory list.",
+                    "args": [('text', 'Note text to remove.')],
+                    "handler": 'print(f"Removed note: {args.text}")',
+                },
+            ],
+            "examples": [
+                "python main.py add \"Buy milk\"",
+                "python main.py list",
+                "python main.py remove \"Buy milk\"",
+            ],
+        }
+    if "expense" in text or "spes" in text:
+        return {
+            "name": "expenses",
+            "description": "Manage a small local expenses CLI.",
+            "commands": [
+                {
+                    "name": "add",
+                    "help": "Add a new expense entry.",
+                    "args": [('label', 'Expense label.'), ('amount', 'Expense amount.')],
+                    "handler": 'print(f"Added expense: {args.label} ({args.amount})")',
+                },
+                {
+                    "name": "list",
+                    "help": "List sample expenses.",
+                    "args": [],
+                    "handler": 'print("\\n".join(["- coffee: 2.50", "- books: 18.00"]))',
+                },
+                {
+                    "name": "total",
+                    "help": "Show a sample total for local expenses.",
+                    "args": [],
+                    "handler": 'print("Total expenses: 20.50")',
+                },
+            ],
+            "examples": [
+                "python main.py add coffee 2.50",
+                "python main.py list",
+                "python main.py total",
+            ],
+        }
+    if "contact" in text or "contatt" in text:
+        return {
+            "name": "contacts",
+            "description": "Manage a small local contacts CLI.",
+            "commands": [
+                {
+                    "name": "add",
+                    "help": "Add a contact name to the in-memory list.",
+                    "args": [('name', 'Contact name to add.')],
+                    "handler": 'print(f"Added contact: {args.name}")',
+                },
+                {
+                    "name": "list",
+                    "help": "List sample contacts.",
+                    "args": [],
+                    "handler": 'print("\\n".join(["- Alice", "- Bob"]))',
+                },
+                {
+                    "name": "remove",
+                    "help": "Remove a contact name from the in-memory list.",
+                    "args": [('name', 'Contact name to remove.')],
+                    "handler": 'print(f"Removed contact: {args.name}")',
+                },
+            ],
+            "examples": [
+                "python main.py add Alice",
+                "python main.py list",
+                "python main.py remove Alice",
+            ],
+        }
+    if "task" in text or "todo" in text:
+        return {
+            "name": "tasks",
+            "description": "Manage a small local tasks CLI.",
+            "commands": [
+                {
+                    "name": "add",
+                    "help": "Add a task title to the in-memory list.",
+                    "args": [('title', 'Task title to add.')],
+                    "handler": 'print(f"Added task: {args.title}")',
+                },
+                {
+                    "name": "list",
+                    "help": "List sample tasks.",
+                    "args": [],
+                    "handler": 'print("\\n".join(["- Write report", "- Review PR"]))',
+                },
+                {
+                    "name": "complete",
+                    "help": "Mark a task title as completed.",
+                    "args": [('title', 'Task title to complete.')],
+                    "handler": 'print(f"Completed task: {args.title}")',
+                },
+            ],
+            "examples": [
+                "python main.py add \"Write report\"",
+                "python main.py list",
+                "python main.py complete \"Write report\"",
+            ],
+        }
+    return {
+        "name": "generic",
+        "description": "Run a small local CLI related to the requested idea.",
+        "commands": [
+            {
+                "name": "run",
+                "help": "Run the default CLI action.",
+                "args": [('subject', 'Input text for the CLI flow.')],
+                "handler": 'print(f"{PROJECT_GOAL}: {args.subject}")',
+            },
+            {
+                "name": "list",
+                "help": "List sample items for the requested idea.",
+                "args": [],
+                "handler": 'print("\\n".join(["- sample item 1", "- sample item 2"]))',
+            },
+        ],
+        "examples": [
+            "python main.py run demo",
+            "python main.py list",
+        ],
+    }
+
+
+def _build_command_parser_lines(commands: list[dict[str, Any]]) -> str:
+    lines: list[str] = ['    subparsers = parser.add_subparsers(dest="command", required=True)']
+    for command in commands:
+        command_name = command["name"]
+        command_help = command["help"].replace('"', "'")
+        parser_name = f"{command_name}_parser"
+        lines.append(
+            f'    {parser_name} = subparsers.add_parser("{command_name}", help="{command_help}")'
+        )
+        for arg_name, arg_help in command.get("args", []):
+            safe_help = arg_help.replace('"', "'")
+            lines.append(f'    {parser_name}.add_argument("{arg_name}", help="{safe_help}")')
+    lines.append("    return parser")
+    return "\n".join(lines)
+
+
+def _build_dispatch_lines(commands: list[dict[str, Any]]) -> str:
+    lines: list[str] = []
+    for index, command in enumerate(commands):
+        prefix = "if" if index == 0 else "elif"
+        lines.append(f'    {prefix} args.command == "{command["name"]}":')
+        lines.append(f"        {command['handler']}")
+        lines.append("        return 0")
+    lines.append('    parser.error("Unsupported command.")')
+    return "\n".join(lines)
+
+
 def _main_file_content(goal: str, include_help_text: bool) -> str:
     doc = goal.replace('"', "'").strip()
-    help_text = (
-        'description="Run the generated CLI for the requested idea."'
-        if include_help_text
-        else 'description="Generated CLI."'
-    )
+    domain = _detect_domain(goal)
+    help_text = domain["description"].replace('"', "'") if include_help_text else "Generated CLI."
+    parser_lines = _build_command_parser_lines(domain["commands"])
+    dispatch_lines = _build_dispatch_lines(domain["commands"])
     return f'''"""Generated CLI entrypoint for: {doc}."""
 
 from __future__ import annotations
@@ -34,29 +236,15 @@ import argparse
 PROJECT_GOAL = "{doc}"
 
 
-def run_cli(subject: str, repeat: int = 1) -> str:
-    subject = (subject or "sample").strip()
-    repeat = max(1, int(repeat))
-    line = f"{{PROJECT_GOAL}}: {{subject}}"
-    return "\\n".join(line for _ in range(repeat))
-
-
 def create_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser({help_text})
-    parser.add_argument("subject", nargs="?", default="demo", help="Input string for the CLI flow.")
-    parser.add_argument("--repeat", type=int, default=1, help="Repeat the output N times.")
-    return parser
+    parser = argparse.ArgumentParser(description="{help_text}")
+{parser_lines}
 
 
 def main(argv=None) -> int:
     parser = create_parser()
     args = parser.parse_args(argv)
-
-    if args.repeat < 1:
-        parser.error("--repeat must be at least 1")
-
-    print(run_cli(args.subject, args.repeat))
-    return 0
+{dispatch_lines}
 
 
 if __name__ == "__main__":
@@ -65,6 +253,8 @@ if __name__ == "__main__":
 
 
 def _readme_content(project_name: str, goal: str) -> str:
+    domain = _detect_domain(goal)
+    examples = "\n".join(f"{line}" for line in domain["examples"])
     return f"""# {project_name}
 
 Small local Python CLI generated from this goal:
@@ -74,14 +264,14 @@ Small local Python CLI generated from this goal:
 ## Run
 
 ```bash
-python main.py demo
-python main.py hello --repeat 2
+{examples}
 ```
 
 ## Notes
 
 - standard library only
 - minimal structure for local experimentation
+- domain-oriented commands for {domain["name"]}
 """
 
 

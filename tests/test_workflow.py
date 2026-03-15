@@ -6,7 +6,7 @@ import shutil
 import unittest
 from pathlib import Path
 
-from app.agents.builder_agent import _is_main_contract_valid, _is_test_contract_valid
+from app.agents.builder_agent import _is_main_contract_valid, _is_test_contract_valid, _main_file_content
 from app.agents.planner_agent import build_fallback_tasks, normalize_planner_tasks
 from app.agents.spec_agent import normalize_spec
 from app.config import AppConfig
@@ -15,6 +15,14 @@ from app.state import create_initial_state
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_domain_fallback_main_for_books_is_stable_and_domain_specific(self) -> None:
+        content = _main_file_content("create a small cli to manage books", include_help_text=True)
+        self.assertTrue(_is_main_contract_valid(content))
+        self.assertIn('add_parser("add"', content)
+        self.assertIn('add_parser("list"', content)
+        self.assertIn('add_parser("remove"', content)
+        self.assertIn("book", content.lower())
+
     def test_spec_normalization_restricts_unsupported_scope(self) -> None:
         raw_spec = {
             "project_name": "book_manager",

@@ -37,3 +37,4 @@ Rules:
 - main.py must use argparse and support `--help`
 - main.py must end with `if __name__ == "__main__": raise SystemExit(main())`
 - tests/test_main.py must only test the stable contract: import of main, execution of main/help, and a CLI smoke test
+- make command names, help text and examples closer to the requested domain when possible, especially for books, notes, expenses, contacts, and tasks
