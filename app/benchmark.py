@@ -5,12 +5,14 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from app.agents.builder_agent import _is_main_contract_valid
 from app.config import AppConfig
 from app.graph.workflow import build_workflow
 from app.state import create_initial_state
@@ -40,6 +42,89 @@ def load_benchmark_cases(project_root: Path) -> list[dict[str, str]]:
             continue
         cases.append({"id": case_id, "idea": idea})
     return cases
+
+
+def _expected_files_present(project_root: Path) -> bool:
+    expected = ("main.py", "README.md", "tests/test_main.py")
+    return all((project_root / relative_path).exists() for relative_path in expected)
+
+
+def _main_function_present(project_root: Path) -> bool:
+    main_path = project_root / "main.py"
+    if not main_path.exists():
+        return False
+    return _is_main_contract_valid(read_text_file(main_path))
+
+
+def _help_smoke_ok(project_root: Path) -> bool:
+    main_path = project_root / "main.py"
+    if not main_path.exists():
+        return False
+
+    try:
+        completed = subprocess.run(
+            [sys.executable, "main.py", "--help"],
+            cwd=project_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=20,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+    output = f"{completed.stdout}\n{completed.stderr}".lower()
+    return completed.returncode == 0 and "usage" in output
+
+
+def _tests_ok(project_root: Path) -> bool:
+    tests_path = project_root / "tests" / "test_main.py"
+    if not tests_path.exists():
+        return False
+
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
+            cwd=project_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+    return completed.returncode == 0
+
+
+def build_quality_score(project_root: Path) -> dict[str, bool]:
+    """Compute a small deterministic quality score for one benchmark case."""
+
+    return {
+        "main_function_present": _main_function_present(project_root),
+        "help_smoke_ok": _help_smoke_ok(project_root),
+        "tests_ok": _tests_ok(project_root),
+        "expected_files_present": _expected_files_present(project_root),
+    }
+
+
+def build_benchmark_summary(results: list[dict[str, Any]], model_used: str) -> dict[str, Any]:
+    """Aggregate a lightweight final benchmark summary."""
+
+    total_completed = sum(1 for item in results if item.get("status") == "completed")
+    total_failed = sum(1 for item in results if item.get("status") != "completed")
+    durations = [float(item.get("duration_seconds", 0.0)) for item in results]
+    average_duration_seconds = round(sum(durations) / len(durations), 3) if durations else 0.0
+    return {
+        "total_completed": total_completed,
+        "total_failed": total_failed,
+        "average_duration_seconds": average_duration_seconds,
+        "model_used": model_used,
+    }
 
 
 def run_benchmark_case(base_config: AppConfig, case_id: str, idea: str) -> dict[str, Any]:
@@ -75,6 +160,7 @@ def run_benchmark_case(base_config: AppConfig, case_id: str, idea: str) -> dict[
         if isinstance(task, dict):
             failed_task = str(task.get("id", ""))
     review_report = result.get("review_report", {}) if result else {}
+    quality_score = build_quality_score(case_config.generated_project_dir)
 
     return {
         "id": case_id,
@@ -91,6 +177,7 @@ def run_benchmark_case(base_config: AppConfig, case_id: str, idea: str) -> dict[
         "last_builder_output": result.get("last_builder_output", {}) if result else {},
         "reviewer_issues": review_report.get("issues", []) if isinstance(review_report, dict) else [],
         "failed_task": failed_task,
+        "quality_score": quality_score,
         "workspace_dir": str(case_config.generated_project_dir),
         "duration_seconds": duration_seconds,
         "error": error,
@@ -151,6 +238,7 @@ def main(argv: list[str] | None = None) -> int:
         "case_count": len(results),
         "use_mock_llm": base_config.use_mock_llm,
         "model": base_config.ollama_model,
+        "summary": build_benchmark_summary(results, base_config.ollama_model),
         "results": results,
     }
     report_path = write_benchmark_report(base_config.project_root, report)

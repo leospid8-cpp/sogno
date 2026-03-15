@@ -5,7 +5,12 @@ import shutil
 import unittest
 from pathlib import Path
 
-from app.benchmark import load_benchmark_cases, run_benchmark_case, write_benchmark_report
+from app.benchmark import (
+    build_benchmark_summary,
+    load_benchmark_cases,
+    run_benchmark_case,
+    write_benchmark_report,
+)
 from app.config import AppConfig
 
 
@@ -43,10 +48,28 @@ class BenchmarkTests(unittest.TestCase):
             self.assertIn("last_builder_output", result)
             self.assertIn("reviewer_issues", result)
             self.assertIn("failed_task", result)
+            self.assertIn("quality_score", result)
+            self.assertIn("main_function_present", result["quality_score"])
+            self.assertIn("help_smoke_ok", result["quality_score"])
+            self.assertIn("tests_ok", result["quality_score"])
+            self.assertIn("expected_files_present", result["quality_score"])
             self.assertIsInstance(result["generated_files"], list)
         finally:
             if workspace_root.exists():
                 shutil.rmtree(workspace_root)
+
+    def test_benchmark_summary_contains_quality_rollup_fields(self) -> None:
+        summary = build_benchmark_summary(
+            [
+                {"status": "completed", "duration_seconds": 1.2},
+                {"status": "failed", "duration_seconds": 2.8},
+            ],
+            model_used="qwen2.5-coder:3b",
+        )
+        self.assertEqual(summary["total_completed"], 1)
+        self.assertEqual(summary["total_failed"], 1)
+        self.assertEqual(summary["average_duration_seconds"], 2.0)
+        self.assertEqual(summary["model_used"], "qwen2.5-coder:3b")
 
     def test_benchmark_report_is_written(self) -> None:
         report = {
@@ -54,6 +77,12 @@ class BenchmarkTests(unittest.TestCase):
             "case_count": 1,
             "use_mock_llm": True,
             "model": "qwen2.5-coder:3b",
+            "summary": {
+                "total_completed": 1,
+                "total_failed": 0,
+                "average_duration_seconds": 0.5,
+                "model_used": "qwen2.5-coder:3b",
+            },
             "results": [
                 {
                     "id": "sample_case",
@@ -61,6 +90,12 @@ class BenchmarkTests(unittest.TestCase):
                     "status": "completed",
                     "halt_reason": "",
                     "generated_files": [],
+                    "quality_score": {
+                        "main_function_present": True,
+                        "help_smoke_ok": True,
+                        "tests_ok": True,
+                        "expected_files_present": True,
+                    },
                 }
             ],
         }
@@ -70,6 +105,7 @@ class BenchmarkTests(unittest.TestCase):
             loaded = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(loaded["benchmark_name"], report["benchmark_name"])
             self.assertEqual(loaded["model"], report["model"])
+            self.assertEqual(loaded["summary"]["model_used"], report["summary"]["model_used"])
             self.assertTrue(case_path.exists())
         finally:
             if report_path.exists():
