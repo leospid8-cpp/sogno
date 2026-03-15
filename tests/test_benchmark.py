@@ -53,6 +53,7 @@ class BenchmarkTests(unittest.TestCase):
             "benchmark_name": "software-factory-beta-v2-minimal",
             "case_count": 1,
             "use_mock_llm": True,
+            "model": "qwen2.5-coder:3b",
             "results": [
                 {
                     "id": "sample_case",
@@ -68,6 +69,7 @@ class BenchmarkTests(unittest.TestCase):
         try:
             loaded = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(loaded["benchmark_name"], report["benchmark_name"])
+            self.assertEqual(loaded["model"], report["model"])
             self.assertTrue(case_path.exists())
         finally:
             if report_path.exists():

@@ -13,7 +13,7 @@ class AppConfig:
 
     project_root: Path
     ollama_base_url: str = "http://127.0.0.1:11434"
-    ollama_model: str = "llama3.1:8b"
+    ollama_model: str = "qwen2.5-coder:3b"
     request_timeout: int = 120
     max_task_retries: int = 3
     workspace_root: Path | None = None
@@ -46,7 +46,7 @@ class AppConfig:
         return cls(
             project_root=project_root,
             ollama_base_url=os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
-            ollama_model=os.getenv("OLLAMA_MODEL", "llama3.1:8b"),
+            ollama_model=os.getenv("OLLAMA_MODEL", "qwen2.5-coder:3b"),
             request_timeout=int(os.getenv("OLLAMA_TIMEOUT", "120")),
             max_task_retries=int(os.getenv("MAX_TASK_RETRIES", "3")),
             use_mock_llm=use_mock,

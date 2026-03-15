@@ -150,6 +150,7 @@ def main(argv: list[str] | None = None) -> int:
         "benchmark_name": "software-factory-beta-v2-minimal",
         "case_count": len(results),
         "use_mock_llm": base_config.use_mock_llm,
+        "model": base_config.ollama_model,
         "results": results,
     }
     report_path = write_benchmark_report(base_config.project_root, report)
