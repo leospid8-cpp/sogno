@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 workspace/generated_project/
 workspace/test_run_workflow/
+workspace/benchmark_runs/
+workspace/benchmark_results/

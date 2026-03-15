@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from app.agents.builder_agent import _is_main_contract_valid, _is_test_contract_valid
 from app.config import AppConfig
 from app.llm import OllamaClient
 from app.state import ReviewReport, Task, WorkflowState
@@ -127,24 +128,18 @@ class ReviewerAgent:
         main_path = project_root / "main.py"
         if main_path.exists():
             checked.append("main.py")
+            main_content = read_text_file(main_path)
             issues.extend(self._validate_python_file(main_path))
+            if not _is_main_contract_valid(main_content):
+                issues.append("main.py does not respect the required CLI contract.")
             issues.extend(self._run_generated_cli(project_root))
 
-        if task["id"] == "task-2" and main_path.exists():
-            main_content = read_text_file(main_path)
-            if "argparse" not in main_content:
-                issues.append("main.py should use argparse for the CLI.")
-            if "def main" not in main_content:
-                issues.append("main.py should define a main() function.")
-
         tests_path = project_root / "tests" / "test_main.py"
-        if task["id"] == "task-3" and tests_path.exists():
-            tests_content = read_text_file(tests_path)
-            if "unittest" not in tests_content:
-                issues.append("tests/test_main.py should use unittest in v0.")
-
         if tests_path.exists():
+            tests_content = read_text_file(tests_path)
             checked.append("tests/test_main.py")
+            if not _is_test_contract_valid(tests_content):
+                issues.append("tests/test_main.py does not respect the required test contract.")
             issues.extend(self._run_generated_tests(project_root))
 
         status = "approved" if not issues else "retry"

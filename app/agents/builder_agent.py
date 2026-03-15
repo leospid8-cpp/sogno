@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 from typing import Any
 
 from app.config import AppConfig
@@ -30,13 +31,10 @@ def _main_file_content(goal: str, include_help_text: bool) -> str:
 from __future__ import annotations
 
 import argparse
-from typing import Sequence
-
-
 PROJECT_GOAL = "{doc}"
 
 
-def build_message(subject: str, repeat: int = 1) -> str:
+def run_cli(subject: str, repeat: int = 1) -> str:
     subject = (subject or "sample").strip()
     repeat = max(1, int(repeat))
     line = f"{{PROJECT_GOAL}}: {{subject}}"
@@ -50,14 +48,14 @@ def create_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(argv=None) -> int:
     parser = create_parser()
     args = parser.parse_args(argv)
 
     if args.repeat < 1:
         parser.error("--repeat must be at least 1")
 
-    print(build_message(args.subject, args.repeat))
+    print(run_cli(args.subject, args.repeat))
     return 0
 
 
@@ -88,25 +86,91 @@ python main.py hello --repeat 2
 
 
 def _test_content() -> str:
-    return '''import unittest
+    return '''import subprocess
+import sys
+import unittest
 
-from main import build_message, main
+import main as generated_main
 
 
 class MainTests(unittest.TestCase):
-    def test_build_message_repeats_output(self) -> None:
-        output = build_message("alpha", 2)
-        self.assertEqual(len(output.splitlines()), 2)
-        self.assertIn("alpha", output)
+    def test_main_module_exposes_main(self) -> None:
+        self.assertTrue(callable(generated_main.main))
 
-    def test_main_returns_zero(self) -> None:
-        exit_code = main(["demo"])
-        self.assertEqual(exit_code, 0)
+    def test_main_accepts_help(self) -> None:
+        with self.assertRaises(SystemExit) as ctx:
+            generated_main.main(["--help"])
+        self.assertEqual(ctx.exception.code, 0)
+
+    def test_cli_help_smoke(self) -> None:
+        completed = subprocess.run(
+            [sys.executable, "main.py", "--help"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0)
+        self.assertIn("usage", completed.stdout.lower())
 
 
 if __name__ == "__main__":
     unittest.main()
 '''
+
+
+def _is_main_contract_valid(content: str) -> bool:
+    try:
+        tree = ast.parse(content)
+    except SyntaxError:
+        return False
+
+    has_argparse_import = False
+    has_main_function = False
+    has_main_argv = False
+    has_main_guard = False
+
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            if any(alias.name == "argparse" for alias in node.names):
+                has_argparse_import = True
+        elif isinstance(node, ast.ImportFrom):
+            if node.module == "argparse":
+                has_argparse_import = True
+        elif isinstance(node, ast.FunctionDef) and node.name == "main":
+            has_main_function = True
+            args = node.args.args
+            returns_int = isinstance(node.returns, ast.Name) and node.returns.id == "int"
+            if len(args) == 1 and args[0].arg == "argv" and len(node.args.defaults) == 1 and returns_int:
+                default = node.args.defaults[0]
+                if isinstance(default, ast.Constant) and default.value is None:
+                    has_main_argv = True
+        elif isinstance(node, ast.If):
+            test = node.test
+            if (
+                isinstance(test, ast.Compare)
+                and isinstance(test.left, ast.Name)
+                and test.left.id == "__name__"
+                and len(test.comparators) == 1
+                and isinstance(test.comparators[0], ast.Constant)
+                and test.comparators[0].value == "__main__"
+            ):
+                has_main_guard = True
+
+    markers = ("ArgumentParser", "parse_args", 'if __name__ == "__main__":', "raise SystemExit(main())")
+    has_markers = all(marker in content for marker in markers)
+    return has_argparse_import and has_main_function and has_main_argv and has_main_guard and has_markers
+
+
+def _is_test_contract_valid(content: str) -> bool:
+    try:
+        ast.parse(content)
+    except SyntaxError:
+        return False
+
+    markers = ("import main", "main.py", "--help", "unittest")
+    return all(marker in content for marker in markers)
 
 
 class BuilderAgent:
@@ -160,7 +224,11 @@ class BuilderAgent:
             content = item.get("content")
             if path not in allowed_paths or not isinstance(content, str):
                 continue
-            if path.endswith(".py"):
+            if path == "main.py" and not _is_main_contract_valid(content):
+                content = fallback_map.get(path, content)
+            elif path == "tests/test_main.py" and not _is_test_contract_valid(content):
+                content = fallback_map.get(path, content)
+            elif path.endswith(".py"):
                 try:
                     compile(content, path, "exec")
                 except SyntaxError:

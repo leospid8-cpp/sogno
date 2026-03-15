@@ -6,6 +6,7 @@ import shutil
 import unittest
 from pathlib import Path
 
+from app.agents.builder_agent import _is_main_contract_valid, _is_test_contract_valid
 from app.agents.planner_agent import build_fallback_tasks, normalize_planner_tasks
 from app.config import AppConfig
 from app.graph.workflow import build_workflow
@@ -13,6 +14,25 @@ from app.state import create_initial_state
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_main_contract_validator_accepts_stable_contract(self) -> None:
+        content = """import argparse
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.parse_args(argv)
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+"""
+        self.assertTrue(_is_main_contract_valid(content))
+
+    def test_test_contract_validator_rejects_legacy_helper_contract(self) -> None:
+        content = """import unittest
+from main import build_message, main
+"""
+        self.assertFalse(_is_test_contract_valid(content))
+
     def test_planner_normalization_replaces_unsupported_files_with_fallback(self) -> None:
         raw_tasks = [
             {
