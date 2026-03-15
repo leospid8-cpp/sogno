@@ -19,6 +19,20 @@ SUPPORTED_V0_FILES = {
 }
 
 
+def _find_main_api_issues(content: str) -> list[str]:
+    issues: list[str] = []
+    if "add_subparser(" in content:
+        issues.append("Invalid argparse API detected: use add_parser(...) instead of add_subparser(...).")
+    return issues
+
+
+def _apply_known_main_fixes(content: str) -> str:
+    fixed = content
+    fixed = fixed.replace(".add_subparser(", ".add_parser(")
+    fixed = fixed.replace(" add_subparser(", " add_parser(")
+    return fixed
+
+
 def _detect_domain(goal: str) -> dict[str, Any]:
     text = goal.lower()
     if "book" in text or "libr" in text:
@@ -311,6 +325,8 @@ if __name__ == "__main__":
 
 
 def _is_main_contract_valid(content: str) -> bool:
+    if _find_main_api_issues(content):
+        return False
     try:
         tree = ast.parse(content)
     except SyntaxError:
@@ -359,8 +375,30 @@ def _is_test_contract_valid(content: str) -> bool:
     except SyntaxError:
         return False
 
-    markers = ("import main", "main.py", "--help", "unittest")
-    return all(marker in content for marker in markers)
+    required_markers = (
+        "import main as generated_main",
+        "main.py",
+        "--help",
+        "unittest",
+        "generated_main.main([\"--help\"])",
+        "[sys.executable, \"main.py\", \"--help\"]",
+    )
+    forbidden_markers = (
+        "build_message",
+        "run_cli(",
+        "[\"add\"",
+        "[\"list\"",
+        "[\"remove\"",
+        "[\"complete\"",
+        "[\"total\"",
+        "books.txt",
+        "tasks.txt",
+        "notes.txt",
+        "contacts.txt",
+    )
+    return all(marker in content for marker in required_markers) and not any(
+        marker in content for marker in forbidden_markers
+    )
 
 
 class BuilderAgent:
@@ -414,8 +452,10 @@ class BuilderAgent:
             content = item.get("content")
             if path not in allowed_paths or not isinstance(content, str):
                 continue
-            if path == "main.py" and not _is_main_contract_valid(content):
-                content = fallback_map.get(path, content)
+            if path == "main.py":
+                content = _apply_known_main_fixes(content)
+                if not _is_main_contract_valid(content):
+                    content = fallback_map.get(path, content)
             elif path == "tests/test_main.py" and not _is_test_contract_valid(content):
                 content = fallback_map.get(path, content)
             elif path.endswith(".py"):
