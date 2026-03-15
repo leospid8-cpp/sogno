@@ -102,6 +102,35 @@ Il Reviewer della v1 esegue controlli locali aggiuntivi:
 - verifica che `main.py` sia eseguibile
 - esecuzione dei test del progetto generato quando presenti
 
+## Benchmark locale v2 minima
+
+La v2 minima introduce un benchmark locale leggero con 5 idee CLI di test. Ogni caso viene eseguito in una workspace isolata e produce un report con:
+
+- stato finale
+- eventuale `halt_reason`
+- file generati
+- specifica, task, review finale e output finale
+- log workflow e ultimi segnali diagnostici disponibili
+
+Esecuzione benchmark in mock:
+
+```bash
+python -m app.benchmark --mock
+```
+
+Esecuzione benchmark con Ollama reale:
+
+```bash
+python -m app.benchmark
+```
+
+Report salvato in:
+
+```text
+workspace/benchmark_results/latest.json
+workspace/benchmark_results/<case_id>.json
+```
+
 ## Limiti attuali della v1
 
 - supporta solo piccoli CLI Python
