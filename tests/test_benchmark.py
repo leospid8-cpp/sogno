@@ -74,6 +74,7 @@ class BenchmarkTests(unittest.TestCase):
     def test_benchmark_report_is_written(self) -> None:
         report = {
             "benchmark_name": "software-factory-beta-v2-minimal",
+            "timestamp": "2026-03-15T10:00:00Z",
             "case_count": 1,
             "use_mock_llm": True,
             "model": "qwen2.5-coder:3b",
@@ -99,19 +100,35 @@ class BenchmarkTests(unittest.TestCase):
                 }
             ],
         }
-        report_path = write_benchmark_report(Path.cwd(), report)
-        case_path = Path.cwd() / "workspace" / "benchmark_results" / "sample_case.json"
+        project_root = Path.cwd() / "workspace" / "test_benchmark_report"
+        if project_root.exists():
+            shutil.rmtree(project_root)
+
         try:
+            report_path = write_benchmark_report(project_root, report)
+            case_path = project_root / "workspace" / "benchmark_results" / "sample_case.json"
+            history_dir = project_root / "workspace" / "benchmark_results" / "history"
+            history_path = history_dir / "benchmark_20260315T100000Z.json"
+            index_path = history_dir / "index.json"
+
             loaded = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(loaded["benchmark_name"], report["benchmark_name"])
+            self.assertEqual(loaded["timestamp"], report["timestamp"])
             self.assertEqual(loaded["model"], report["model"])
             self.assertEqual(loaded["summary"]["model_used"], report["summary"]["model_used"])
             self.assertTrue(case_path.exists())
+            self.assertTrue(history_path.exists())
+            self.assertTrue(index_path.exists())
+
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+            self.assertIsInstance(index, list)
+            self.assertGreaterEqual(len(index), 1)
+            self.assertEqual(index[0]["timestamp"], report["timestamp"])
+            self.assertEqual(index[0]["model"], report["model"])
+            self.assertEqual(index[0]["history_file"], history_path.name)
         finally:
-            if report_path.exists():
-                report_path.unlink()
-            if case_path.exists():
-                case_path.unlink()
+            if project_root.exists():
+                shutil.rmtree(project_root)
 
 
 if __name__ == "__main__":
