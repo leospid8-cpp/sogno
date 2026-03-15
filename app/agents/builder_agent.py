@@ -19,6 +19,25 @@ SUPPORTED_V0_FILES = {
 }
 
 
+def _contains_out_of_scope_persistence(content: str) -> bool:
+    lowered = content.lower()
+    markers = (
+        "tasks.txt",
+        "notes.txt",
+        "books.txt",
+        "contacts.txt",
+        "expenses.txt",
+        "persist to disk",
+        "save to file",
+        "saved to file",
+        "stored in file",
+        "local storage",
+        "sqlite",
+        "database",
+    )
+    return any(marker in lowered for marker in markers)
+
+
 def _find_main_api_issues(content: str) -> list[str]:
     issues: list[str] = []
     if "add_subparser(" in content:
@@ -286,6 +305,8 @@ Small local Python CLI generated from this goal:
 - standard library only
 - minimal structure for local experimentation
 - domain-oriented commands for {domain["name"]}
+- in-memory demo behavior only
+- no file or database persistence in this version
 """
 
 
@@ -454,9 +475,12 @@ class BuilderAgent:
                 continue
             if path == "main.py":
                 content = _apply_known_main_fixes(content)
-                if not _is_main_contract_valid(content):
+                if _contains_out_of_scope_persistence(content) or not _is_main_contract_valid(content):
                     content = fallback_map.get(path, content)
-            elif path == "tests/test_main.py" and not _is_test_contract_valid(content):
+            elif path == "tests/test_main.py":
+                if _contains_out_of_scope_persistence(content) or not _is_test_contract_valid(content):
+                    content = fallback_map.get(path, content)
+            elif path == "README.md" and _contains_out_of_scope_persistence(content):
                 content = fallback_map.get(path, content)
             elif path.endswith(".py"):
                 try:
