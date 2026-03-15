@@ -6,7 +6,12 @@ import shutil
 import unittest
 from pathlib import Path
 
-from app.agents.builder_agent import _is_main_contract_valid, _is_test_contract_valid, _main_file_content
+from app.agents.builder_agent import (
+    _apply_known_main_fixes,
+    _is_main_contract_valid,
+    _is_test_contract_valid,
+    _main_file_content,
+)
 from app.agents.planner_agent import build_fallback_tasks, normalize_planner_tasks
 from app.agents.spec_agent import normalize_spec
 from app.config import AppConfig
@@ -15,6 +20,12 @@ from app.state import create_initial_state
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_known_argparse_fix_rewrites_add_subparser(self) -> None:
+        raw = 'books_parser = subparsers.add_subparser("books", help="Books command")'
+        fixed = _apply_known_main_fixes(raw)
+        self.assertIn('add_parser("books"', fixed)
+        self.assertNotIn("add_subparser", fixed)
+
     def test_domain_fallback_main_for_books_is_stable_and_domain_specific(self) -> None:
         content = _main_file_content("create a small cli to manage books", include_help_text=True)
         self.assertTrue(_is_main_contract_valid(content))
@@ -22,6 +33,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('add_parser("list"', content)
         self.assertIn('add_parser("remove"', content)
         self.assertIn("book", content.lower())
+
+    def test_test_contract_validator_rejects_domain_stateful_tests(self) -> None:
+        content = """import subprocess
+import sys
+import unittest
+import main as generated_main
+
+class MainTests(unittest.TestCase):
+    def test_complete_task(self) -> None:
+        generated_main.main(["complete", "Write report"])
+"""
+        self.assertFalse(_is_test_contract_valid(content))
 
     def test_spec_normalization_restricts_unsupported_scope(self) -> None:
         raw_spec = {

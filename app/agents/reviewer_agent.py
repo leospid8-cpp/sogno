@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from app.agents.builder_agent import _is_main_contract_valid, _is_test_contract_valid
+from app.agents.builder_agent import _find_main_api_issues, _is_main_contract_valid, _is_test_contract_valid
 from app.config import AppConfig
 from app.llm import OllamaClient
 from app.state import ReviewReport, Task, WorkflowState
@@ -130,6 +130,7 @@ class ReviewerAgent:
             checked.append("main.py")
             main_content = read_text_file(main_path)
             issues.extend(self._validate_python_file(main_path))
+            issues.extend(_find_main_api_issues(main_content))
             if not _is_main_contract_valid(main_content):
                 issues.append("main.py does not respect the required CLI contract.")
             issues.extend(self._run_generated_cli(project_root))
