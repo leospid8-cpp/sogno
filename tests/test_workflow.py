@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from app.agents.builder_agent import (
+    _contains_out_of_scope_persistence,
     _apply_known_main_fixes,
     _is_main_contract_valid,
     _is_test_contract_valid,
@@ -20,6 +21,10 @@ from app.state import create_initial_state
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_persistence_markers_are_flagged_as_out_of_scope(self) -> None:
+        content = 'TASKS_FILE = "tasks.txt"\nprint("saved to file")\n'
+        self.assertTrue(_contains_out_of_scope_persistence(content))
+
     def test_known_argparse_fix_rewrites_add_subparser(self) -> None:
         raw = 'books_parser = subparsers.add_subparser("books", help="Books command")'
         fixed = _apply_known_main_fixes(raw)
