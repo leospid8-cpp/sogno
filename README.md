@@ -15,6 +15,43 @@ L'obiettivo e' offrire una pipeline locale, gratuita e comprensibile per prototi
 
 Il workflow e' orchestrato da LangGraph e usa un loop con massimo 3 tentativi per task.
 
+
+
+## Diagramma architettura
+
+<!-- DIAGRAM_START -->
+
+```mermaid
+flowchart TD
+    START([idea utente])
+    spec_agent["SpecAgent<br/><small>app/agents/spec_agent.py</small>"]
+    planner_agent["PlannerAgent<br/><small>app/agents/planner_agent.py</small>"]
+    builder_agent["BuilderAgent<br/><small>app/agents/builder_agent.py</small>"]
+    reviewer_agent["ReviewerAgent<br/><small>app/agents/reviewer_agent.py</small>"]
+    refiner_agent["RefinerAgent<br/><small>app/agents/refiner_agent.py</small> -- TODO"]:::todo
+    END_OK([completato])
+    END_FAIL([halt: max retry])
+
+    START --> spec_agent
+    spec_agent --> planner_agent
+    planner_agent --> builder_agent
+    builder_agent --> reviewer_agent
+
+    reviewer_agent -- "approved" --> CHECK{altri task?}
+    CHECK -- "si" --> builder_agent
+    CHECK -- "no" --> END_OK
+    reviewer_agent -- "retry < 3" --> builder_agent
+    reviewer_agent -- "retry >= 3" --> END_FAIL
+
+    reviewer_agent -. "futuro" .-> refiner_agent
+    refiner_agent -.-> builder_agent
+
+    classDef todo stroke-dasharray: 5 5,stroke:#999,color:#999;
+    classDef extra fill:#f0f0f0,stroke:#aaa;
+```
+
+<!-- DIAGRAM_END -->
+
 ## Stack usata
 
 - Python
