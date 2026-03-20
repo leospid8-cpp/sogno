@@ -5,14 +5,14 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.llm import OllamaClient
+from app.llm import GroqClient
 from app.state import WorkflowState
 from app.tools.prompt_loader import render_prompt
 
 
 def _slugify(value: str) -> str:
     cleaned = re.sub(r"[^a-zA-Z0-9]+", "_", value.strip().lower()).strip("_")
-    return cleaned or "python_cli_beta"
+    return cleaned or "project"
 
 
 def _normalize_text_list(value: Any) -> list[str]:
@@ -26,117 +26,95 @@ def _normalize_text_list(value: Any) -> list[str]:
     return items
 
 
+def _infer_language(idea: str) -> str:
+    """Best-effort language inference from the idea text."""
+    lower = idea.lower()
+    hints = {
+        "javascript": ["javascript", "node", "express", "react", "vue", "angular", "npm", "typescript", "ts "],
+        "cpp": ["c++", "cpp", "opengl", "sdl", "unreal"],
+        "rust": ["rust", "cargo"],
+        "go": ["golang", " go "],
+        "java": ["java ", "spring", "maven", "gradle"],
+        "csharp": ["c#", "csharp", ".net", "unity"],
+    }
+    for lang, markers in hints.items():
+        if any(m in lower for m in markers):
+            return lang
+    return "python"
+
+
+def _infer_framework(idea: str) -> str:
+    """Best-effort framework inference from the idea text."""
+    lower = idea.lower()
+    hints = {
+        "flask": ["flask", "web app python", "api rest python"],
+        "django": ["django"],
+        "fastapi": ["fastapi"],
+        "react": ["react"],
+        "vue": ["vue"],
+        "express": ["express"],
+        "pygame": ["pygame", "gioco python", "game python", "python game"],
+        "tkinter": ["tkinter", "gui python", "interfaccia grafica"],
+        "qt": ["pyqt", "qt"],
+    }
+    for fw, markers in hints.items():
+        if any(m in lower for m in markers):
+            return fw
+    return "none"
+
+
 def normalize_spec(spec: dict[str, Any], idea: str) -> dict[str, Any]:
-    """Restrict the spec to the real supported scope of the project."""
+    """Normalize and enrich the spec with inferred fields."""
 
     goal = str(spec.get("goal") or idea).strip()
     project_name = _slugify(str(spec.get("project_name") or idea))
-    target_user = str(spec.get("target_user") or "A developer evaluating a local CLI beta.").strip()
+    target_user = str(spec.get("target_user") or "A developer or end user.").strip()
 
-    requested_features = _normalize_text_list(spec.get("core_features"))
-    requested_constraints = _normalize_text_list(spec.get("constraints"))
-    requested_out_of_scope = _normalize_text_list(spec.get("out_of_scope"))
-    requested_acceptance = _normalize_text_list(spec.get("acceptance_summary"))
-
-    filtered_features = [
-        feature for feature in requested_features
-        if not any(
-            marker in feature.lower()
-            for marker in (
-                "database",
-                "web",
-                "api",
-                "external",
-                "integration",
-                "package",
-                "pip",
-                "deploy",
-                "docker",
-                "frontend",
-                "persist",
-                "storage",
-            )
-        )
-    ]
-    if not filtered_features:
-        filtered_features = [
-            "Accept input from the command line",
-            "Run a simple user-facing CLI flow tied to the idea",
-            "Print clear output and basic errors",
+    core_features = _normalize_text_list(spec.get("core_features"))
+    if not core_features:
+        core_features = [
+            "Accept user input",
+            "Run the main flow tied to the idea",
+            "Print clear output and handle basic errors",
         ]
 
-    base_constraints = [
-        "Project type must remain a small Python CLI",
-        "Use Python standard library only when possible",
-        "Keep the generated project local and small",
-        "No web app, database, or arbitrary multi-file architecture",
-        "No packaging or install workflow is required",
-        "Persistence is out of scope unless it fits the current single-file CLI contract",
-    ]
-    filtered_constraints = [
-        constraint for constraint in requested_constraints
-        if not any(
-            marker in constraint.lower()
-            for marker in (
-                "database",
-                "web",
-                "api",
-                "external",
-                "integration",
-                "package",
-                "pip",
-                "deploy",
-                "docker",
-                "frontend",
-                "microservice",
-            )
-        )
-    ]
+    constraints = _normalize_text_list(spec.get("constraints"))
+    if not constraints:
+        constraints = ["Keep the project well-scoped and functional"]
 
-    base_out_of_scope = [
-        "Web frontend or web app",
-        "Cloud deployment",
-        "External databases",
-        "Package structure or arbitrary multi-file architectures",
-        "External integrations or third-party services",
-        "Install via pip or packaging workflow",
-        "Complex persistence beyond the current simple CLI contract",
-    ]
-    filtered_out_of_scope = [
-        item for item in requested_out_of_scope
-        if not any(marker in item.lower() for marker in ("small python cli", "command line"))
-    ]
-
-    acceptance_summary = [
-        item for item in requested_acceptance
-        if not any(
-            marker in item.lower()
-            for marker in ("database", "web", "package", "pip", "integration", "external")
-        )
-    ]
+    out_of_scope = _normalize_text_list(spec.get("out_of_scope"))
+    acceptance_summary = _normalize_text_list(spec.get("acceptance_summary"))
     if not acceptance_summary:
         acceptance_summary = [
-            "Project is executable from the command line",
+            "Project is executable",
             "Core use case is represented in code",
-            "Files remain understandable and within the supported small CLI structure",
         ]
+
+    language = str(spec.get("language") or _infer_language(idea)).strip().lower()
+    framework = str(spec.get("framework") or _infer_framework(idea)).strip().lower()
+
+    file_structure = _normalize_text_list(spec.get("file_structure"))
+    if not file_structure:
+        file_structure = ["main.py"] if language == "python" else [f"main.{language}"]
 
     return {
         "project_name": project_name,
         "goal": goal,
         "target_user": target_user,
-        "project_type": "python_cli",
-        "core_features": filtered_features[:3],
-        "constraints": [*base_constraints, *filtered_constraints][:6],
-        "out_of_scope": [*base_out_of_scope, *filtered_out_of_scope][:7],
-        "acceptance_summary": acceptance_summary[:3],
+        "language": language,
+        "framework": framework,
+        "file_structure": file_structure,
+        "core_features": core_features,
+        "constraints": constraints,
+        "out_of_scope": out_of_scope,
+        "acceptance_summary": acceptance_summary,
     }
 
 
 class SpecAgent:
-    """Creates a compact implementation spec from the user idea."""
+    """Creates a structured implementation spec from the user idea."""
 
-    def __init__(self, llm: OllamaClient) -> None:
+    def __init__(self, llm: GroqClient) -> None:
         self.llm = llm
 
     def run(self, state: WorkflowState) -> dict[str, Any]:
@@ -144,34 +122,22 @@ class SpecAgent:
         fallback = {
             "project_name": _slugify(idea),
             "goal": idea.strip(),
-            "target_user": "A developer evaluating a local CLI beta.",
-            "project_type": "python_cli",
+            "target_user": "A developer or end user.",
+            "language": _infer_language(idea),
+            "framework": _infer_framework(idea),
+            "file_structure": ["main.py"],
             "core_features": [
-                "Accept input from the command line",
-                "Run a simple user-facing flow tied to the idea",
-                "Print clear output and basic errors",
+                "Accept user input",
+                "Run the main flow tied to the idea",
+                "Print clear output and handle basic errors",
             ],
             "constraints": [
-                "Project type must remain a small Python CLI",
-                "Use Python standard library only when possible",
-                "Keep the generated project small and local",
-                "No web app, database, or arbitrary multi-file architecture",
-                "No packaging or install workflow is required",
-                "Persistence is out of scope unless it fits the current single-file CLI contract",
+                "Keep the project well-scoped and functional",
             ],
-            "out_of_scope": [
-                "Web frontend",
-                "Cloud deployment",
-                "External databases",
-                "Package structure or arbitrary multi-file architectures",
-                "External integrations or third-party services",
-                "Install via pip or packaging workflow",
-                "Complex persistence beyond the current simple CLI contract",
-            ],
+            "out_of_scope": [],
             "acceptance_summary": [
-                "Project is executable from the command line",
+                "Project is executable",
                 "Core use case is represented in code",
-                "Files remain understandable and within the supported small CLI structure",
             ],
         }
         prompt = render_prompt("spec.txt", idea=idea)

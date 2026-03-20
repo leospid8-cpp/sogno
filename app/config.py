@@ -7,13 +7,32 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+def _load_dotenv() -> None:
+    """Load .env file from project root into os.environ (no external deps)."""
+    env_path = Path(__file__).resolve().parent.parent / ".env"
+    if not env_path.is_file():
+        return
+    with open(env_path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            key, value = key.strip(), value.strip()
+            if value and value[0] == value[-1] and value[0] in ("'", '"'):
+                value = value[1:-1]
+            os.environ.setdefault(key, value)
+
+
+_load_dotenv()
+
+
 @dataclass(slots=True)
 class AppConfig:
     """Runtime settings for the local beta."""
 
     project_root: Path
-    ollama_base_url: str = "http://127.0.0.1:11434"
-    ollama_model: str = "qwen2.5-coder:3b"
+    groq_model: str = "llama-3.3-70b-versatile"
     request_timeout: int = 120
     max_task_retries: int = 3
     workspace_root: Path | None = None
@@ -42,12 +61,11 @@ class AppConfig:
     @classmethod
     def from_env(cls) -> "AppConfig":
         project_root = Path(__file__).resolve().parent.parent
-        use_mock = os.getenv("OLLAMA_USE_MOCK", "0").lower() in {"1", "true", "yes"}
+        use_mock = os.getenv("GROQ_USE_MOCK", "0").lower() in {"1", "true", "yes"}
         return cls(
             project_root=project_root,
-            ollama_base_url=os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
-            ollama_model=os.getenv("OLLAMA_MODEL", "qwen2.5-coder:3b"),
-            request_timeout=int(os.getenv("OLLAMA_TIMEOUT", "120")),
+            groq_model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
+            request_timeout=int(os.getenv("GROQ_TIMEOUT", "120")),
             max_task_retries=int(os.getenv("MAX_TASK_RETRIES", "3")),
             use_mock_llm=use_mock,
         )

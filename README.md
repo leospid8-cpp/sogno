@@ -55,13 +55,13 @@ flowchart TD
 ## Stack usata
 
 - Python
-- Ollama come LLM locale
+- Groq come LLM cloud
 - LangGraph per il workflow
 - unittest per i test minimi
 - nessun database esterno
 - nessun frontend complesso
 
-Modello consigliato: `qwen2.5-coder:3b`
+Modello consigliato: `llama-3.3-70b-versatile`
 
 ## Perimetro v1
 
@@ -118,21 +118,19 @@ pip install -r requirements.txt
 
 ## Esecuzione in mock
 
-La modalita' mock evita la dipendenza da Ollama e usa output deterministici utili per sviluppo e test del workflow.
+La modalita' mock evita la dipendenza da Groq e usa output deterministici utili per sviluppo e test del workflow.
 
 ```bash
 python -m app.main "crea un piccolo CLI per gestire una lista di libri" --mock
 ```
 
-## Esecuzione con Ollama reale
+## Esecuzione con Groq
 
-Avvia Ollama e assicurati che il modello configurato sia disponibile:
+Configura la API key e lancia il workflow:
 
 ```bash
-ollama serve
-ollama pull qwen2.5-coder:3b
-set OLLAMA_MODEL=qwen2.5-coder:3b
-set OLLAMA_BASE_URL=http://127.0.0.1:11434
+set GROQ_API_KEY=gsk_...
+set GROQ_MODEL=llama-3.3-70b-versatile
 python -m app.main "crea un piccolo CLI per gestire una lista di libri"
 ```
 
@@ -172,13 +170,11 @@ Esecuzione benchmark in mock:
 python -m app.benchmark --mock
 ```
 
-Esecuzione benchmark con Ollama reale:
+Esecuzione benchmark con Groq:
 
 ```bash
-ollama serve
-ollama pull qwen2.5-coder:3b
-set OLLAMA_MODEL=qwen2.5-coder:3b
-set OLLAMA_BASE_URL=http://127.0.0.1:11434
+set GROQ_API_KEY=gsk_...
+set GROQ_MODEL=llama-3.3-70b-versatile
 python -m app.benchmark
 ```
 
@@ -196,5 +192,5 @@ workspace/benchmark_results/<case_id>.json
 - non supporta web app
 - non supporta database o storage persistente esterno
 - il contenuto funzionale resta dipendente dalla qualita' del modello locale
-- il run reale con Ollama puo' essere piu' lento della modalita' mock
+- il run reale con Groq dipende dalla latenza di rete e dai rate limit dell'API
 - il fallback locale senza LangGraph serve solo a mantenere eseguibili test e verifica interna quando la dipendenza non e' installata

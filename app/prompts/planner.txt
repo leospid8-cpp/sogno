@@ -1,5 +1,5 @@
-You are the Planner Agent for a local software factory.
-Split the spec into a minimal sequence of implementation tasks for a small Python CLI project.
+You are the Planner Agent for a software factory.
+Split the spec into a minimal sequence of implementation tasks.
 Return JSON only, no markdown.
 
 Specification:
@@ -25,6 +25,6 @@ Rules:
 - keep the plan simple
 - this v0 supports only these files: main.py, README.md, tests/test_main.py, optional requirements.txt
 - do not propose arbitrary files such as libro.py, biblioteca.py, package folders, or multi-file architectures
-- task 1 should cover the CLI scaffold
-- task 2 should cover the CLI logic in main.py
+- task 1 should cover the project scaffold
+- task 2 should cover the core logic in main.py
 - task 3 should cover README.md and tests/test_main.py

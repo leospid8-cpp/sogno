@@ -1,76 +1,125 @@
-"""Local Ollama client wrapper."""
+"""Groq cloud client wrapper."""
 
 from __future__ import annotations
 
 import json
+import os
+import re
+import time
 from typing import Any
-from urllib import error, request
+
+import httpx
 
 from app.config import AppConfig
 from app.tools.json_utils import extract_json_payload
 
+GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
+MAX_RETRIES = 3
 
-class OllamaClient:
-    """Minimal JSON-oriented wrapper for the Ollama generate API."""
+
+def _parse_retry_seconds(error_body: str) -> float:
+    """Extract wait seconds from a Groq 429 message like 'try again in 4.88s'."""
+    match = re.search(r"try again in (\d+(?:\.\d+)?)s", error_body, re.IGNORECASE)
+    if match:
+        return float(match.group(1))
+    return 5.0
+
+
+class GroqClient:
+    """Minimal JSON-oriented wrapper for the Groq chat completions API."""
 
     def __init__(self, config: AppConfig) -> None:
         self.config = config
+
+    def _call_api(self, payload: dict[str, Any], api_key: str) -> str:
+        """Send request to Groq with retry on 429."""
+        last_exc: Exception | None = None
+
+        for attempt in range(1, MAX_RETRIES + 1):
+            try:
+                resp = httpx.post(
+                    GROQ_API_URL,
+                    json=payload,
+                    headers={"Authorization": f"Bearer {api_key}"},
+                    timeout=self.config.request_timeout,
+                )
+                resp.raise_for_status()
+                return resp.text
+            except httpx.HTTPStatusError as exc:
+                code = exc.response.status_code
+                error_body = exc.response.text
+
+                if code == 429 and attempt < MAX_RETRIES:
+                    wait = _parse_retry_seconds(error_body) + 1.0
+                    print(f"Rate limit raggiunto, attendo {wait:.0f}s... (tentativo {attempt}/{MAX_RETRIES})")
+                    time.sleep(wait)
+                    last_exc = exc
+                    continue
+
+                if code == 401:
+                    raise RuntimeError("Groq authentication failed: check GROQ_API_KEY.") from exc
+                if code == 404:
+                    raise RuntimeError(
+                        f"Groq model not found: {self.config.groq_model}."
+                    ) from exc
+                raise RuntimeError(
+                    f"Groq returned HTTP {code}: {error_body}"
+                ) from exc
+            except httpx.ConnectError as exc:
+                raise RuntimeError(
+                    "Groq API is not reachable. Check your network or set GROQ_USE_MOCK=1 "
+                    "for deterministic local tests."
+                ) from exc
+            except Exception as exc:
+                raise RuntimeError("Groq request failed before a valid response was received.") from exc
+
+        raise RuntimeError(
+            f"Groq rate limit: max {MAX_RETRIES} retries exhausted."
+        ) from last_exc
 
     def generate_json(self, prompt: str, fallback: dict[str, Any]) -> dict[str, Any]:
         if self.config.use_mock_llm:
             return dict(fallback)
 
-        payload = {
-            "model": self.config.ollama_model,
-            "prompt": prompt,
-            "stream": False,
-            "format": "json",
-            "options": {"temperature": 0.2},
-        }
-        body = json.dumps(payload).encode("utf-8")
-        req = request.Request(
-            url=f"{self.config.ollama_base_url.rstrip('/')}/api/generate",
-            data=body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-
-        try:
-            with request.urlopen(req, timeout=self.config.request_timeout) as response:
-                raw_body = response.read().decode("utf-8")
-        except error.HTTPError as exc:
-            error_body = exc.read().decode("utf-8", errors="replace")
-            lowered = error_body.lower()
-            if exc.code == 404 and "model" in lowered and "not found" in lowered:
-                raise RuntimeError(
-                    f"Ollama model not found: {self.config.ollama_model}. "
-                    f"Run `ollama pull {self.config.ollama_model}`."
-                ) from exc
+        api_key = os.getenv("GROQ_API_KEY", "")
+        if not api_key:
             raise RuntimeError(
-                f"Ollama returned HTTP {exc.code}: {error_body or exc.reason}"
-            ) from exc
-        except error.URLError as exc:
-            raise RuntimeError(
-                "Ollama is not reachable. Start `ollama serve` or set `OLLAMA_USE_MOCK=1` "
+                "GROQ_API_KEY is not set. Export the variable or set GROQ_USE_MOCK=1 "
                 "for deterministic local tests."
-            ) from exc
-        except UnicodeDecodeError as exc:
-            raise RuntimeError("Ollama returned a non-UTF-8 HTTP response.") from exc
-        except Exception as exc:
-            raise RuntimeError("Ollama request failed before a valid response was received.") from exc
+            )
+
+        payload = {
+            "model": self.config.groq_model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You are a JSON-only assistant. Always respond with valid JSON, no markdown.",
+                },
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": 0.2,
+            "response_format": {"type": "json_object"},
+        }
+
+        raw_body = self._call_api(payload, api_key)
 
         try:
             raw = json.loads(raw_body)
         except json.JSONDecodeError as exc:
-            raise RuntimeError("Ollama returned a non-JSON HTTP response.") from exc
+            raise RuntimeError("Groq returned a non-JSON HTTP response.") from exc
 
-        response_text = raw.get("response")
+        choices = raw.get("choices")
+        if not isinstance(choices, list) or not choices:
+            raise RuntimeError("Groq returned an invalid response payload: missing choices.")
+
+        message = choices[0].get("message", {})
+        response_text = message.get("content")
         if not isinstance(response_text, str):
-            raise RuntimeError("Ollama returned an invalid response payload: missing `response` text.")
+            raise RuntimeError("Groq returned an invalid response payload: missing message content.")
 
         try:
             return extract_json_payload(response_text)
         except ValueError as exc:
             raise RuntimeError(
-                "Ollama returned an invalid model response: expected JSON text in `response`."
+                "Groq returned an invalid model response: expected JSON text in message content."
             ) from exc

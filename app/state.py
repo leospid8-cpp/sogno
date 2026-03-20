@@ -40,6 +40,7 @@ class WorkflowState(TypedDict, total=False):
     review_report: ReviewReport
     halt_reason: str
     final_output: dict[str, Any]
+    user_feedback: str
 
 
 def create_initial_state(idea: str, config: AppConfig) -> WorkflowState:
@@ -58,4 +59,5 @@ def create_initial_state(idea: str, config: AppConfig) -> WorkflowState:
         review_report={},
         halt_reason="",
         final_output={},
+        user_feedback="",
     )

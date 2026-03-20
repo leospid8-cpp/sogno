@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from app.agents.builder_agent import _is_main_contract_valid
+from app.agents.builder_agent import _validate_python_syntax
 from app.config import AppConfig
 from app.graph.workflow import build_workflow
 from app.state import create_initial_state
@@ -54,7 +54,7 @@ def _main_function_present(project_root: Path) -> bool:
     main_path = project_root / "main.py"
     if not main_path.exists():
         return False
-    return _is_main_contract_valid(read_text_file(main_path))
+    return _validate_python_syntax(read_text_file(main_path), str(main_path))
 
 
 def _help_smoke_ok(project_root: Path) -> bool:
@@ -298,8 +298,8 @@ def main(argv: list[str] | None = None) -> int:
         "timestamp": _build_report_timestamp(),
         "case_count": len(results),
         "use_mock_llm": base_config.use_mock_llm,
-        "model": base_config.ollama_model,
-        "summary": build_benchmark_summary(results, base_config.ollama_model),
+        "model": base_config.groq_model,
+        "summary": build_benchmark_summary(results, base_config.groq_model),
         "results": results,
     }
     report_path = write_benchmark_report(base_config.project_root, report)

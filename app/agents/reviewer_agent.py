@@ -4,21 +4,25 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
-from app.agents.builder_agent import _find_main_api_issues, _is_main_contract_valid, _is_test_contract_valid
+from app.agents.builder_agent import _find_main_api_issues
 from app.config import AppConfig
-from app.llm import OllamaClient
+from app.llm import GroqClient
 from app.state import ReviewReport, Task, WorkflowState
 from app.tools.prompt_loader import render_prompt
 from app.tools.text import read_text_file
 
 
+GUI_FRAMEWORKS = {"pygame", "tkinter", "wx", "qt", "pyqt", "pyqt5", "pyqt6", "pyside", "pyside2", "pyside6", "kivy", "pyglet"}
+
+
 class ReviewerAgent:
     """Reviews the most recent build result and controls retries."""
 
-    def __init__(self, llm: OllamaClient, config: AppConfig) -> None:
+    def __init__(self, llm: GroqClient, config: AppConfig) -> None:
         self.llm = llm
         self.config = config
 
@@ -43,6 +47,32 @@ class ReviewerAgent:
                 if isinstance(message, str):
                     normalized.append(message)
         return normalized
+
+    def _install_requirements(self, project_root: Path) -> list[str]:
+        """Install requirements.txt if present. Returns warnings (non-blocking)."""
+        warnings: list[str] = []
+        req_path = project_root / "requirements.txt"
+        if not req_path.exists():
+            return warnings
+        try:
+            completed = subprocess.run(
+                [sys.executable, "-m", "pip", "install", "-r", "requirements.txt", "--quiet"],
+                cwd=project_root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=60,
+                check=False,
+            )
+            if completed.returncode != 0:
+                stderr = completed.stderr.strip() or "unknown error"
+                warnings.append(f"pip install failed (non-blocking): {stderr}")
+        except subprocess.TimeoutExpired:
+            warnings.append("pip install timed out after 60s (non-blocking).")
+        except OSError as exc:
+            warnings.append(f"pip install could not run (non-blocking): {exc}")
+        return warnings
 
     def _run_generated_cli(self, project_root: Path) -> list[str]:
         issues: list[str] = []
@@ -108,10 +138,25 @@ class ReviewerAgent:
             issues.append(f"Generated project tests failed: {stderr}")
         return issues
 
-    def _local_validation(self, task: Task, builder_output: dict[str, Any]) -> dict[str, Any]:
+    @staticmethod
+    def _is_rate_limit_error(report: dict[str, Any]) -> bool:
+        """Check if a review report failure was caused by a rate limit."""
+        markers = ("429", "rate_limit_exceeded", "rate limit", "Rate limit")
+        for issue in report.get("issues", []):
+            if any(m in str(issue) for m in markers):
+                return True
+        summary = str(report.get("summary", ""))
+        return any(m in summary for m in markers)
+
+    def _is_gui_framework(self, spec: dict[str, Any]) -> bool:
+        framework = str(spec.get("framework", "none")).lower()
+        return framework in GUI_FRAMEWORKS
+
+    def _local_validation(self, task: Task, builder_output: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
         issues: list[str] = []
         checked: list[str] = []
         project_root = self.config.generated_project_dir
+        is_gui = self._is_gui_framework(spec)
 
         if builder_output.get("builder_error"):
             issues.append(f"Builder error: {builder_output['builder_error']}")
@@ -125,35 +170,41 @@ class ReviewerAgent:
             if file_path.suffix == ".py":
                 issues.extend(self._validate_python_file(file_path))
 
-        main_path = project_root / "main.py"
-        if main_path.exists():
-            checked.append("main.py")
-            main_content = read_text_file(main_path)
-            issues.extend(self._validate_python_file(main_path))
-            issues.extend(_find_main_api_issues(main_content))
-            if not _is_main_contract_valid(main_content):
-                issues.append("main.py does not respect the required CLI contract.")
-            issues.extend(self._run_generated_cli(project_root))
+        pip_warnings = self._install_requirements(project_root)
 
-        tests_path = project_root / "tests" / "test_main.py"
-        if tests_path.exists():
-            tests_content = read_text_file(tests_path)
-            checked.append("tests/test_main.py")
-            if not _is_test_contract_valid(tests_content):
-                issues.append("tests/test_main.py does not respect the required test contract.")
-            issues.extend(self._run_generated_tests(project_root))
+        if not is_gui:
+            main_path = project_root / "main.py"
+            if main_path.exists():
+                checked.append("main.py")
+                main_content = read_text_file(main_path)
+                issues.extend(self._validate_python_file(main_path))
+                issues.extend(_find_main_api_issues(main_content))
+                issues.extend(self._run_generated_cli(project_root))
+
+            tests_path = project_root / "tests" / "test_main.py"
+            if tests_path.exists():
+                checked.append("tests/test_main.py")
+                issues.extend(self._run_generated_tests(project_root))
 
         status = "approved" if not issues else "retry"
-        summary = (
-            "Task passed local validation, CLI execution, and available generated tests."
-            if not issues
-            else "Task needs another build attempt."
-        )
+        if is_gui:
+            summary = (
+                "Task passed syntax validation (GUI framework — execution and tests skipped)."
+                if not issues
+                else "Task needs another build attempt."
+            )
+        else:
+            summary = (
+                "Task passed local validation, execution, and available generated tests."
+                if not issues
+                else "Task needs another build attempt."
+            )
         return {
             "task_id": task["id"],
             "status": status,
             "summary": summary,
             "issues": issues,
+            "warnings": pip_warnings,
             "suggestions": [],
             "files_checked": list(dict.fromkeys(checked)),
         }
@@ -173,7 +224,8 @@ class ReviewerAgent:
             }
 
         current_task = tasks[task_index]
-        local_report = self._local_validation(current_task, state.get("last_builder_output", {}))
+        spec = state.get("spec", {})
+        local_report = self._local_validation(current_task, state.get("last_builder_output", {}), spec)
         local_report["attempt"] = state.get("attempt_count", 0) + 1
 
         if local_report["status"] == "retry":
@@ -222,12 +274,20 @@ class ReviewerAgent:
                 "final_output": final_output,
             }
 
-        attempt_count += 1
+        is_rate_limit = self._is_rate_limit_error(review_report)
+
+        if is_rate_limit:
+            logs.append("Rate limit detected in review — waiting 10s before single retry.")
+            time.sleep(10)
+            attempt_count = state.get("attempt_count", 0)
+        else:
+            attempt_count += 1
+
         current_task["status"] = "retry"
         current_task["attempts"] = attempt_count
         tasks[task_index] = current_task
 
-        if attempt_count >= self.config.max_task_retries:
+        if not is_rate_limit and attempt_count >= self.config.max_task_retries:
             halt_reason = f"Max retries reached for {current_task['id']}."
             final_output = {
                 "status": "failed",
