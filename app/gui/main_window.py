@@ -55,6 +55,7 @@ MOCK = os.getenv("SOGNO_MOCK", "0") == "1"
 EXAMPLES = [
     "Un programma da riga di comando per gestire una lista della spesa: aggiungere, togliere, segnare come comprato e salvare tutto in un file",
     "Una finestra con un timer Pomodoro: 25 minuti di lavoro, 5 di pausa, pulsanti avvia, pausa e azzera",
+    "Il gioco Snake: il serpente si muove con le frecce, mangia le mele e si allunga, la partita finisce se tocca i bordi o se stesso, con il punteggio e R per ricominciare",
     "Un piccolo gioco con Pygame: una navicella si muove con le frecce e deve evitare gli asteroidi che cadono, con il punteggio in alto",
     "Un convertitore di unità da riga di comando: lunghezze, pesi e temperature",
 ]

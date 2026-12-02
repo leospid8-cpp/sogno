@@ -29,7 +29,7 @@ def _normalize_text_list(value: Any) -> list[str]:
 SUPPORTED_FRAMEWORKS = ("none", "tkinter", "pygame")
 
 GUI_HINTS = {
-    "pygame": ["pygame", "gioco", "game", "videogioco", "arcade", "platform"],
+    "pygame": ["pygame", "gioco", "game", "videogioco", "arcade", "platform", "snake", "serpente", "pong", "tetris", "breakout", "asteroid", "flappy", "labirinto", "maze"],
     "tkinter": ["tkinter", "gui", "interfaccia grafica", "finestra", "window", "desktop app", "app desktop"],
 }
 

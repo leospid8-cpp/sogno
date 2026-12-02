@@ -6,7 +6,50 @@ import sys
 from pathlib import Path
 
 
+def self_check() -> int:
+    """`Sogno.exe --verifica`: run the whole pipeline with fixed answers (no Groq)
+    in a temporary folder and write a report next to it. Useful to check an
+    installation without a key."""
+    import tempfile
+    import traceback
+
+    report = Path(tempfile.gettempdir()) / "sogno-verifica.txt"
+    lines: list[str] = []
+    try:
+        from app.config import AppConfig
+        from app.gui.settings import load_api_key
+        from app.runner import run_steps
+        from app.state import create_initial_state
+        from app.tools.python_env import python_version
+
+        root = Path(tempfile.mkdtemp(prefix="sogno-verifica-"))
+        config = AppConfig(project_root=Path(__file__).resolve().parent.parent.parent, workspace_root=root, use_mock_llm=True)
+        lines.append(f"python: {config.python_cmd} {python_version(config.python_cmd)}")
+        lines.append(f"chiave salvata: {'si' if load_api_key() else 'no'}")
+        for idea in ("Un programma da riga di comando che saluta", "Un piccolo gioco con Pygame"):
+            steps = []
+            final: dict = {}
+            for name, state in run_steps(config, create_initial_state(idea, config)):
+                steps.append(name)
+                final = state
+            status = final.get("final_output", {}).get("status")
+            lines.append(f"{idea}: {status} ({' > '.join(steps)})")
+            if status != "completed":
+                lines.append(f"  revisione: {final.get('review_report')}")
+        ok = all(": completed" in line for line in lines[2:] if not line.startswith("  "))
+        lines.append("ESITO: OK" if ok else "ESITO: PROBLEMI")
+    except Exception:
+        lines.append(traceback.format_exc())
+        lines.append("ESITO: ERRORE")
+        ok = False
+    report.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return 0 if ok else 1
+
+
 def main() -> int:
+    if "--verifica" in sys.argv:
+        return self_check()
+
     from PySide6.QtCore import QTimer
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
