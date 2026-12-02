@@ -48,6 +48,60 @@ def check_api_key(api_key: str, timeout: float = 15.0) -> tuple[bool, str]:
     return False, "error"
 
 
+# Chat models to try, best first. Groq retires models over time, so the
+# program asks which ones the user's key can use and picks from this list.
+PREFERRED_MODELS = (
+    "openai/gpt-oss-120b",
+    "qwen/qwen3.8-27b",
+    "openai/gpt-oss-20b",
+    "llama-3.3-70b-versatile",
+    "llama-3.1-8b-instant",
+)
+_NOT_CHAT = ("whisper", "tts", "guard", "playai", "orpheus", "prompt-guard", "safeguard", "compound")
+
+
+def list_models(api_key: str, timeout: float = 15.0) -> list[str] | None:
+    """Chat model IDs available to this key, or None if Groq cannot be reached."""
+    try:
+        resp = httpx.get(GROQ_MODELS_URL, headers={"Authorization": f"Bearer {api_key.strip()}"}, timeout=timeout)
+        resp.raise_for_status()
+        data = resp.json().get("data", [])
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return None
+    ids = []
+    for item in data:
+        model_id = str(item.get("id", ""))
+        if not model_id or item.get("active") is False:
+            continue
+        if any(marker in model_id.lower() for marker in _NOT_CHAT):
+            continue
+        ids.append(model_id)
+    return sorted(ids)
+
+
+def choose_model(current: str, available: list[str]) -> str:
+    """Keep ``current`` if it is available, otherwise the best available one."""
+    if not available or current in available:
+        return current
+    for model in PREFERRED_MODELS:
+        if model in available:
+            return model
+    return available[0]
+
+
+def _is_model_error(code: int, body: str) -> bool:
+    lower = body.lower()
+    return code == 404 or (
+        code == 400 and any(m in lower for m in ("decommissioned", "model_not_found", "does not exist", "not supported"))
+        and "model" in lower
+    )
+
+
+def _is_json_mode_error(code: int, body: str) -> bool:
+    lower = body.lower()
+    return code == 400 and ("response_format" in lower or "json_validate_failed" in lower or "json mode" in lower)
+
+
 class GroqClient:
     """Minimal JSON-oriented wrapper for the Groq chat completions API."""
 
@@ -58,7 +112,7 @@ class GroqClient:
         """Send request to Groq with retry on 429."""
         last_exc: Exception | None = None
 
-        for attempt in range(1, MAX_RETRIES + 1):
+        for attempt in range(1, MAX_RETRIES + 2):
             try:
                 resp = httpx.post(
                     GROQ_API_URL,
@@ -79,11 +133,17 @@ class GroqClient:
                     last_exc = exc
                     continue
 
+                if _is_json_mode_error(code, error_body) and "response_format" in payload:
+                    # Some models reject JSON mode or fail its validation:
+                    # ask again without it, the prompt already demands JSON.
+                    payload = {k: v for k, v in payload.items() if k != "response_format"}
+                    last_exc = exc
+                    continue
                 if code == 401:
                     raise RuntimeError("Groq authentication failed: check GROQ_API_KEY.") from exc
-                if code == 404:
+                if _is_model_error(code, error_body):
                     raise RuntimeError(
-                        f"Groq model not found: {self.config.groq_model}."
+                        f"Groq model not found: {self.config.groq_model}. Groq said: {error_body[:400]}"
                     ) from exc
                 raise RuntimeError(
                     f"Groq returned HTTP {code}: {error_body}"

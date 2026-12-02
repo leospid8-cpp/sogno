@@ -13,6 +13,10 @@ from PySide6.QtGui import QDesktopServices, QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
+    QFrame,
+    QScrollArea,
+    QSizePolicy,
+    QApplication,
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
@@ -37,6 +41,7 @@ from PySide6.QtWidgets import (
 
 import app as app_package
 from app.config import AppConfig
+from app.llm import choose_model, list_models
 from app.gui import theme
 from app.gui.project_store import export_zip, load_state, new_project_dir, recent_projects, save_state
 from app.gui.settings import Settings, delete_api_key, load_api_key, mask_key
@@ -94,8 +99,19 @@ class SettingsDialog(QDialog):
         key_row.addWidget(remove)
         form.addRow("Chiave Groq", key_row)
 
-        self.model = QLineEdit(settings.model)
-        form.addRow("Modello Groq", self.model)
+        model_row = QHBoxLayout()
+        self.model = QComboBox()
+        self.model.setEditable(True)
+        self.model.addItem(settings.model)
+        refresh = QPushButton("Aggiorna elenco")
+        refresh.clicked.connect(self._load_models)
+        model_row.addWidget(self.model, 1)
+        model_row.addWidget(refresh)
+        form.addRow("Modello Groq", model_row)
+        self.model_note = QLabel("")
+        self.model_note.setObjectName("muted")
+        self.model_note.setWordWrap(True)
+        form.addRow("", self.model_note)
 
         folder_row = QHBoxLayout()
         self.folder = QLineEdit(str(settings.projects_path))
@@ -117,6 +133,32 @@ class SettingsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt API
+        super().showEvent(event)
+        if load_api_key() and self.model.count() <= 1:
+            self._load_models()
+
+    def _load_models(self) -> None:
+        key = load_api_key()
+        if not key:
+            self.model_note.setText("Salva prima la chiave per vedere i modelli disponibili.")
+            return
+        self.model_note.setText("Chiedo a Groq i modelli disponibili...")
+        QApplication.processEvents()
+        available = list_models(key)
+        if not available:
+            self.model_note.setText("Non riesco a leggere l'elenco dei modelli da Groq.")
+            return
+        current = self.model.currentText().strip()
+        self.model.clear()
+        self.model.addItems(available)
+        chosen = choose_model(current, available)
+        self.model.setCurrentText(chosen)
+        note = f"{len(available)} modelli disponibili con la tua chiave."
+        if chosen != current:
+            note += f" {current} non c'è più: ho scelto {chosen}."
+        self.model_note.setText(note)
+
     def _change_key(self) -> None:
         SetupWizard(self.settings, self, start_at_key=True).exec()
         key = load_api_key()
@@ -136,7 +178,7 @@ class SettingsDialog(QDialog):
         self._save()
 
     def _save(self) -> None:
-        self.settings.model = self.model.text().strip() or self.settings.model
+        self.settings.model = self.model.currentText().strip() or self.settings.model
         self.settings.projects_dir = self.folder.text().strip()
         self.settings.save()
         self.accept()
@@ -197,15 +239,24 @@ class MainWindow(QMainWindow):
         outer.addLayout(header)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.addWidget(self._build_left())
+        left = QScrollArea()
+        left.setWidget(self._build_left())
+        left.setWidgetResizable(True)
+        left.setFrameShape(QFrame.Shape.NoFrame)
+        left.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        left.setMinimumWidth(300)
+        splitter.addWidget(left)
         splitter.addWidget(self._build_right())
-        splitter.setSizes([430, 890])
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 2)
+        self.main_splitter = splitter
         splitter.setChildrenCollapsible(False)
         outer.addWidget(splitter, 1)
         self.setCentralWidget(root)
 
         self.path_label = QLabel("")
         self.path_label.setObjectName("muted")
+        self.path_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.folder_btn = QPushButton("Apri cartella")
         self.folder_btn.clicked.connect(self._open_folder)
         self.zip_btn = QPushButton("Esporta zip")
@@ -227,12 +278,14 @@ class MainWindow(QMainWindow):
             "Descrivi il programma che vuoi, anche in poche parole.\n\n"
             "Può essere uno strumento da riga di comando, una finestra o un piccolo gioco."
         )
-        self.idea.setFixedHeight(120)
+        self.idea.setMinimumHeight(110)
         idea_layout.addWidget(self.idea)
         self.examples = QComboBox()
+        self.examples.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.examples.setMinimumContentsLength(16)
         self.examples.addItem("Prendi spunto da un esempio...")
         for example in EXAMPLES:
-            self.examples.addItem(example[:70] + ("..." if len(example) > 70 else ""), example)
+            self.examples.addItem(example[:60] + ("..." if len(example) > 60 else ""), example)
         self.examples.activated.connect(self._use_example)
         idea_layout.addWidget(self.examples)
         buttons = QHBoxLayout()
@@ -256,7 +309,7 @@ class MainWindow(QMainWindow):
         agents_layout.addSpacing(4)
         agents_layout.addWidget(section("Passi"))
         self.tasks = QListWidget()
-        self.tasks.setFixedHeight(92)
+        self.tasks.setMinimumHeight(90)
         agents_layout.addWidget(self.tasks)
         layout.addWidget(agents_panel)
 
@@ -264,6 +317,7 @@ class MainWindow(QMainWindow):
         log_layout.addWidget(section("Diario"))
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
+        self.log.setMinimumHeight(160)
         log_layout.addWidget(self.log)
         layout.addWidget(log_panel, 1)
         return column
@@ -301,16 +355,21 @@ class MainWindow(QMainWindow):
         split = QSplitter(Qt.Orientation.Horizontal)
         self.file_tree = QTreeWidget()
         self.file_tree.setHeaderHidden(True)
+        self.file_tree.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.file_tree.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self.file_tree.itemClicked.connect(self._show_file)
         self.code = QPlainTextEdit()
         self.code.setReadOnly(True)
         self.code.setFont(theme.mono_font())
-        self.code.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.code.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
         self.code.setPlaceholderText("I file creati compariranno qui.")
         self.highlighter = PythonHighlighter(self.code.document())
         split.addWidget(self.file_tree)
         split.addWidget(self.code)
-        split.setSizes([200, 680])
+        split.setStretchFactor(0, 1)
+        split.setStretchFactor(1, 3)
+        self.file_tree.setMinimumWidth(150)
+        self.files_splitter = split
         layout.addWidget(split)
         return tab
 
@@ -463,6 +522,7 @@ class MainWindow(QMainWindow):
         self.worker.step.connect(self._on_step)
         self.worker.finished_ok.connect(self._on_done)
         self.worker.failed.connect(self._on_failed)
+        self.worker.model_changed.connect(self._on_model_changed)
         self._set_running(True)
         self._refresh_project_ui()
         self.worker.start()
@@ -590,12 +650,19 @@ class MainWindow(QMainWindow):
         self._refresh_project_ui()
         self._set_running(False)
 
-    def _on_failed(self, message: str) -> None:
+    def _on_model_changed(self, old: str, new: str) -> None:
+        self.settings.model = new
+        self.settings.save()
+        self._log(f"Il modello {old} non è disponibile con la tua chiave: uso {new}.", theme.WARN)
+
+    def _on_failed(self, message: str, detail: str = "") -> None:
         self.worker = None
         for row in self.agent_rows.values():
             if row.current == "active":
                 row.set_state("error")
         self._log(message, theme.ERROR)
+        if detail and detail not in message:
+            self._log(f"Dettaglio: {detail[:600]}", theme.MUTED)
         if self.project_dir and self.project_dir.is_dir() and self.state.get("spec"):
             save_state(self.project_dir, self.state)
         self._refresh_project_ui()
@@ -827,6 +894,18 @@ class MainWindow(QMainWindow):
         wizard = SetupWizard(self.settings, self)
         if wizard.exec() and wizard.python_page.python_cmd:
             self.python_cmd = wizard.python_page.python_cmd
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt API
+        """Keep the columns in proportion to the window, at any size or scaling."""
+        super().resizeEvent(event)
+        width = self.main_splitter.width()
+        if width > 0:
+            left = max(300, min(int(width * 0.34), 560))
+            self.main_splitter.setSizes([left, width - left])
+        files_width = self.files_splitter.width()
+        if files_width > 0:
+            tree = max(150, min(int(files_width * 0.24), 320))
+            self.files_splitter.setSizes([tree, files_width - tree])
 
     def maybe_show_guide(self) -> None:
         if not self.settings.guide_completed or (not MOCK and not load_api_key()):

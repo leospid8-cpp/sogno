@@ -227,11 +227,11 @@ class ReviewerAgent:
 
         status = "approved" if not issues else "retry"
         if issues:
-            summary = "Task needs another build attempt."
+            summary = "Il passo va rifatto."
         elif is_gui:
-            summary = "Code is valid, main.py respects the contract and imports cleanly; tests pass."
+            summary = "Il codice è valido, main.py rispetta le regole, si carica senza errori e i test passano."
         else:
-            summary = "Code is valid, main.py respects the contract, --help works and the tests pass."
+            summary = "Il codice è valido, main.py rispetta le regole, --help funziona e i test passano."
         return {
             "task_id": task["id"],
             "status": status,

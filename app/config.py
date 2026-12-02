@@ -7,6 +7,10 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# Groq shut down llama-3.3-70b-versatile for free accounts on 16 August 2026
+# and suggests openai/gpt-oss-120b (console.groq.com/docs/deprecations).
+DEFAULT_MODEL = "openai/gpt-oss-120b"
+
 
 def _load_dotenv() -> None:
     """Load .env file from project root into os.environ (no external deps)."""
@@ -33,7 +37,7 @@ class AppConfig:
     """Runtime settings for the local beta."""
 
     project_root: Path
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = DEFAULT_MODEL
     request_timeout: int = 120
     max_task_retries: int = 3
     workspace_root: Path | None = None
@@ -71,7 +75,7 @@ class AppConfig:
         use_mock = os.getenv("GROQ_USE_MOCK", "0").lower() in {"1", "true", "yes"}
         return cls(
             project_root=project_root,
-            groq_model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
+            groq_model=os.getenv("GROQ_MODEL", DEFAULT_MODEL),
             request_timeout=int(os.getenv("GROQ_TIMEOUT", "120")),
             max_task_retries=int(os.getenv("MAX_TASK_RETRIES", "3")),
             use_mock_llm=use_mock,

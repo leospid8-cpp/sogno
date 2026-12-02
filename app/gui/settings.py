@@ -9,7 +9,7 @@ from pathlib import Path
 
 KEYRING_SERVICE = "Spark2Code"
 KEYRING_USER = "groq_api_key"
-DEFAULT_MODEL = "llama-3.3-70b-versatile"
+from app.config import DEFAULT_MODEL
 
 
 def settings_dir() -> Path:

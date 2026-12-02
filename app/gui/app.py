@@ -64,7 +64,7 @@ def main() -> int:
         qt_app.setWindowIcon(QIcon(str(icon)))
     apply_theme(qt_app)
     window = MainWindow()
-    window.show()
+    window.showMaximized()
     QTimer.singleShot(250, window.maybe_show_guide)
     return qt_app.exec()
 

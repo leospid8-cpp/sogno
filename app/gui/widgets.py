@@ -7,7 +7,7 @@ import re
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QSyntaxHighlighter, QTextCharFormat
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from app.gui import theme
 
@@ -71,7 +71,11 @@ class AgentStep(QWidget):
         self.name = QLabel(name)
         self.description = QLabel(description)
         self.description.setObjectName("muted")
-        self.description.setWordWrap(True)
+        self.description.setWordWrap(False)
+        self.description.setToolTip(description)
+        # Ignored width: a long description must never make the column wider.
+        self.description.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         texts.addWidget(self.name)
         texts.addWidget(self.description)
         layout.addLayout(texts, 1)
