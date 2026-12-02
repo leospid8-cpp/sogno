@@ -25,6 +25,6 @@ Rules:
 - keep the plan simple
 - write titles and descriptions in the same language as the spec goal (Italian goal, Italian titles)
 - use only the files listed in the spec file_structure
-- task 1 should cover the project scaffold (main.py and requirements.txt)
+- task 1 should cover the project scaffold: main.py, requirements.txt and a first working skeleton of the other modules, so every import works
 - task 2 should cover the core logic: the other Python modules and the finished main.py (window, drawing, input)
 - task 3 should cover README.md and the tests

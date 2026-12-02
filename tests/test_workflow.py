@@ -74,7 +74,7 @@ class WorkflowTests(unittest.TestCase):
     def test_planner_distributes_file_structure(self) -> None:
         file_structure = ["main.py", "requirements.txt", "game.py", "player.py", "README.md"]
         tasks = build_fallback_tasks(file_structure)
-        self.assertEqual(tasks[0]["files"], ["main.py", "requirements.txt"])
+        self.assertEqual(tasks[0]["files"], ["main.py", "game.py", "player.py", "requirements.txt"])
         self.assertEqual(tasks[1]["files"], ["game.py", "player.py", "main.py"])
         self.assertIn("README.md", tasks[2]["files"])
 

@@ -41,6 +41,9 @@ def _distribute_files(file_structure: list[str]) -> dict[str, list[str]]:
     # but kept the empty window from the scaffold.
     if core:
         core.append("main.py")
+        # The scaffold also creates the other modules (as a first skeleton):
+        # main.py usually imports them, and the import must work from step 1.
+        scaffold[1:1] = [path for path in core if path != "main.py"]
 
     return {"scaffold": scaffold, "core": core, "docs": docs}
 

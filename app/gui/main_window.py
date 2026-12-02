@@ -721,6 +721,8 @@ class MainWindow(QMainWindow):
                     first = first[len("Reviewer: "):]
                 if first.startswith("Generated tests failed"):
                     first = "i test generati falliscono: " + last_error_line(first)
+                elif "Traceback" in first:
+                    first = "il programma va in errore all'avvio: " + last_error_line(first)
                 elif first.startswith(("AI service error", "Builder error")):
                     first = "il Costruttore non ha prodotto codice in questo tentativo"
                 elif len(first) > 160:
