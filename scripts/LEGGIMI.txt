@@ -1,12 +1,12 @@
-SOGNO (beta)
+SPARK2CODE (beta)
 ============
 
-Sogno trasforma un'idea scritta in poche parole in un piccolo programma Python
+Spark2Code trasforma un'idea scritta in poche parole in un piccolo programma Python
 che funziona davvero: uno strumento da riga di comando, una finestra con
 Tkinter o un piccolo gioco con Pygame.
 
 COME SI USA
-1. Estrai la cartella dove vuoi e apri Sogno.exe.
+1. Estrai la cartella dove vuoi e apri Spark2Code.exe.
 2. Al primo avvio una guida ti chiede due cose:
    - Python 3.10 o più recente installato sul computer (python.org).
      Durante l'installazione spunta "Add python.exe to PATH".
@@ -14,12 +14,12 @@ COME SI USA
 3. Scrivi l'idea e premi "Crea il programma".
 
 DOVE FINISCONO LE COSE
-- I progetti creati: Documenti\Sogno (si può cambiare in Impostazioni).
-- La chiave Groq: Gestione credenziali di Windows, voce "Sogno".
-- Le impostazioni: %APPDATA%\Sogno
+- I progetti creati: Documenti\Spark2Code (si può cambiare in Impostazioni).
+- La chiave Groq: Gestione credenziali di Windows, voce "Spark2Code".
+- Le impostazioni: %APPDATA%\Spark2Code
 
 DA SAPERE
-- Per provarli, Sogno esegue sul tuo computer i programmi che crea.
+- Per provarli, Spark2Code esegue sul tuo computer i programmi che crea.
   Le librerie vengono installate in una cartella .venv dentro il progetto.
 - L'idea e il codice vengono inviati a Groq.
 - Windows potrebbe avvisare che il programma non è firmato: scegli

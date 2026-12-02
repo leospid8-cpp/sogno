@@ -1,12 +1,13 @@
-"""Draw the program icon (a crescent moon with a star) as app/gui/assets/sogno.ico and .png."""
+"""Draw the program icon (a spark) as app/gui/assets/spark2code.ico and .png."""
 
 from __future__ import annotations
 
+import math
 import sys
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPath, QPolygonF
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPolygonF
 
 ASSETS = Path(__file__).resolve().parent.parent / "app" / "gui" / "assets"
 
@@ -22,23 +23,19 @@ def draw(size: int) -> QImage:
     p.setBrush(QColor("#171b21"))
     p.drawRoundedRect(QRectF(8 * s, 8 * s, 240 * s, 240 * s), 56 * s, 56 * s)
 
-    moon = QPainterPath()
-    moon.addEllipse(QRectF(52 * s, 48 * s, 156 * s, 156 * s))
-    bite = QPainterPath()
-    bite.addEllipse(QRectF(100 * s, 30 * s, 140 * s, 140 * s))
-    p.setBrush(QColor("#5eead4"))
-    p.drawPath(moon.subtracted(bite))
+    def spark(cx: float, cy: float, r: float, color: str) -> None:
+        star = QPolygonF()
+        for i in range(8):
+            radius = r if i % 2 == 0 else r * 0.28
+            angle = i * math.pi / 4
+            star.append(QPointF(cx + radius * math.sin(angle), cy - radius * math.cos(angle)))
+        p.setBrush(QColor(color))
+        p.drawPolygon(star)
 
-    cx, cy, r = 178 * s, 170 * s, 26 * s
-    star = QPolygonF()
-    for i in range(8):
-        radius = r if i % 2 == 0 else r * 0.32
-        angle = i * 3.14159265 / 4
-        from math import cos, sin
-
-        star.append(QPointF(cx + radius * sin(angle), cy - radius * cos(angle)))
-    p.setBrush(QColor("#e6e9ee"))
-    p.drawPolygon(star)
+    # The spark of the idea, plus two smaller ones.
+    spark(118 * s, 120 * s, 82 * s, "#5eead4")
+    spark(192 * s, 70 * s, 26 * s, "#e6e9ee")
+    spark(186 * s, 186 * s, 16 * s, "#99f6e4")
     p.end()
     return image
 
@@ -46,8 +43,8 @@ def draw(size: int) -> QImage:
 def main() -> int:
     QGuiApplication(sys.argv)
     ASSETS.mkdir(parents=True, exist_ok=True)
-    draw(256).save(str(ASSETS / "sogno.png"))
-    ok = draw(256).save(str(ASSETS / "sogno.ico"))
+    draw(256).save(str(ASSETS / "spark2code.png"))
+    ok = draw(256).save(str(ASSETS / "spark2code.ico"))
     print("ico salvata" if ok else "ico non salvata")
     return 0 if ok else 1
 

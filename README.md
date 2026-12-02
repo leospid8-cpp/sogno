@@ -1,6 +1,6 @@
-# Sogno
+# Spark2Code
 
-Sogno trasforma un'idea scritta in poche parole in un piccolo programma Python che funziona davvero. Cinque agenti lavorano in fila: capiscono cosa vuoi, dividono il lavoro, scrivono il codice, lo provano e applicano le modifiche che chiedi dopo.
+Spark2Code trasforma un'idea scritta in poche parole in un piccolo programma Python che funziona davvero. Cinque agenti lavorano in fila: capiscono cosa vuoi, dividono il lavoro, scrivono il codice, lo provano e applicano le modifiche che chiedi dopo.
 
 È una beta. Si usa da un programma per Windows con interfaccia grafica, oppure dalla riga di comando.
 
@@ -72,9 +72,11 @@ Le librerie dei progetti (per esempio Pygame) vengono installate in un ambiente 
 
 ## Il programma per Windows
 
+**Requisito:** sul computer deve essere installato Python 3.10 o più recente (python.org, con "Add python.exe to PATH"). Spark2Code lo usa per provare i programmi che crea e per installare le loro librerie.
+
 Al primo avvio una guida controlla che Python 3.10 o più recente sia installato e aiuta a creare e verificare la chiave Groq. La chiave viene salvata nella Gestione credenziali di Windows con `keyring`, non in un file.
 
-Nella finestra si scrive l'idea e si seguono gli agenti al lavoro. Poi si guardano i file creati, si prova il programma (con gli argomenti o nel terminale), si eseguono i test e si chiede una modifica. Ogni progetto finisce in `Documenti\Sogno` e si può riaprire o esportare come zip.
+Nella finestra si scrive l'idea e si seguono gli agenti al lavoro. Poi si guardano i file creati, si prova il programma (con gli argomenti o nel terminale), si eseguono i test e si chiede una modifica. Ogni progetto finisce in `Documenti\Spark2Code` e si può riaprire o esportare come zip.
 
 Avvio dal codice sorgente:
 
@@ -82,7 +84,7 @@ Avvio dal codice sorgente:
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-python sogno.pyw
+python spark2code.pyw
 ```
 
 Per creare l'eseguibile vedi `scripts/build_windows.ps1`.
@@ -131,7 +133,7 @@ app/
   benchmark.py
 scripts/       diagramma e creazione dell'eseguibile
 tests/
-sogno.pyw      avvio del programma per Windows
+spark2code.pyw      avvio del programma per Windows
 ```
 
 ## Limiti della beta

@@ -44,7 +44,7 @@ def _infer_framework(idea: str) -> str:
 
 
 def _supported_framework(value: str, idea: str) -> tuple[str, str]:
-    """Map any framework to one Sogno can verify. Returns (framework, dropped)."""
+    """Map any framework to one Spark2Code can verify. Returns (framework, dropped)."""
     framework = value.strip().lower() or "none"
     if framework in SUPPORTED_FRAMEWORKS:
         return framework, ""
@@ -89,7 +89,7 @@ def normalize_spec(spec: dict[str, Any], idea: str) -> dict[str, Any]:
     requested_language = str(spec.get("language") or "python").strip().lower()
     framework, dropped = _supported_framework(str(spec.get("framework") or _infer_framework(idea)), idea)
     if requested_language not in {"python", ""}:
-        out_of_scope.append(f"{requested_language} (Sogno builds Python projects only)")
+        out_of_scope.append(f"{requested_language} (Spark2Code builds Python projects only)")
     if dropped:
         out_of_scope.append(f"{dropped} (replaced with {framework})")
 

@@ -1,4 +1,4 @@
-"""First-run guide: what Sogno does, Python check, Groq key, safety note."""
+"""First-run guide: what Spark2Code does, Python check, Groq key, safety note."""
 
 from __future__ import annotations
 
@@ -36,10 +36,10 @@ def _status(text: str, color: str) -> str:
 class WelcomePage(QWizardPage):
     def __init__(self) -> None:
         super().__init__()
-        self.setTitle("Benvenuto in Sogno")
+        self.setTitle("Benvenuto in Spark2Code")
         layout = QVBoxLayout(self)
         layout.addWidget(_text(
-            "Scrivi un'idea e Sogno la trasforma in un piccolo programma Python che funziona davvero."
+            "Scrivi un'idea e Spark2Code la trasforma in un piccolo programma Python che funziona davvero."
             "<br><br>Cinque agenti lavorano in fila:"
             "<ul>"
             "<li><b>Specifica</b> capisce cosa vuoi.</li>"
@@ -63,7 +63,7 @@ class PythonPage(QWizardPage):
         self.python_cmd: list[str] = []
         layout = QVBoxLayout(self)
         layout.addWidget(_text(
-            "Sogno prova ogni programma che crea, quindi ha bisogno di Python 3.10 o più recente."
+            "Spark2Code prova ogni programma che crea, quindi ha bispark2code di Python 3.10 o più recente."
         ))
         self.status = _text(_status("Controllo in corso...", theme.MUTED))
         layout.addWidget(self.status)
@@ -203,7 +203,7 @@ class SafetyPage(QWizardPage):
         layout.addWidget(_text(
             "<ul>"
             f"<li>I progetti vengono salvati in <b>{settings.projects_path}</b>. Puoi cambiare cartella in Impostazioni.</li>"
-            "<li>Per controllarli, Sogno <b>esegue sul tuo computer</b> il codice che crea. "
+            "<li>Per controllarli, Spark2Code <b>esegue sul tuo computer</b> il codice che crea. "
             "Le librerie necessarie vengono installate in un ambiente separato dentro la cartella del progetto, "
             "non nel Python del sistema.</li>"
             "<li>L'idea e il codice vengono inviati a Groq per essere elaborati. Non scrivere dati personali o segreti nell'idea.</li>"
@@ -218,7 +218,7 @@ class SetupWizard(QWizard):
     def __init__(self, settings: Settings, parent=None, start_at_key: bool = False) -> None:
         super().__init__(parent)
         self.settings = settings
-        self.setWindowTitle("Guida iniziale di Sogno")
+        self.setWindowTitle("Guida iniziale di Spark2Code")
         self.setWizardStyle(QWizard.WizardStyle.ModernStyle)
         self.setMinimumSize(640, 520)
         self.setButtonText(QWizard.WizardButton.NextButton, "Avanti")

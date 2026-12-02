@@ -50,7 +50,7 @@ from app.tools.python_env import project_python
 from app.tools.text import read_text_file
 
 APP_ROOT = Path(app_package.__file__).resolve().parent.parent
-MOCK = os.getenv("SOGNO_MOCK", "0") == "1"
+MOCK = os.getenv("SPARK2CODE_MOCK", "0") == "1"
 
 EXAMPLES = [
     "Un programma da riga di comando per gestire una lista della spesa: aggiungere, togliere, segnare come comprato e salvare tutto in un file",
@@ -154,7 +154,7 @@ class MainWindow(QMainWindow):
         self.process: QProcess | None = None
         self.current_file: str = ""
 
-        self.setWindowTitle("Sogno")
+        self.setWindowTitle("Spark2Code")
         self.resize(1320, 820)
         self._build_ui()
         self._set_running(False)
@@ -175,7 +175,7 @@ class MainWindow(QMainWindow):
         header = QHBoxLayout()
         titles = QVBoxLayout()
         titles.setSpacing(0)
-        title = QLabel("Sogno")
+        title = QLabel("Spark2Code")
         title.setObjectName("title")
         subtitle = QLabel("Dall'idea a un programma Python provato, con cinque agenti")
         subtitle.setObjectName("subtitle")
@@ -404,7 +404,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(
                 self,
                 "Manca Python",
-                "Sogno ha bisogno di Python 3.10 o più recente per provare i programmi. "
+                "Spark2Code ha bispark2code di Python 3.10 o più recente per provare i programmi. "
                 "Apri la Guida per installarlo.",
             )
             return False
@@ -497,14 +497,14 @@ class MainWindow(QMainWindow):
         browse.triggered.connect(self._browse_project)
 
     def _browse_project(self) -> None:
-        chosen = QFileDialog.getExistingDirectory(self, "Apri un progetto di Sogno", str(self.settings.projects_path))
+        chosen = QFileDialog.getExistingDirectory(self, "Apri un progetto di Spark2Code", str(self.settings.projects_path))
         if chosen:
             self._open_project(Path(chosen))
 
     def _open_project(self, path: Path) -> None:
         state = load_state(path)
         if state is None:
-            QMessageBox.warning(self, "Progetto non valido", "Questa cartella non contiene un progetto creato da Sogno.")
+            QMessageBox.warning(self, "Progetto non valido", "Questa cartella non contiene un progetto creato da Spark2Code.")
             return
         self.project_dir = path
         self.state = state

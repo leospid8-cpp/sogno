@@ -1,6 +1,6 @@
 """Locate a real Python interpreter and prepare isolated environments.
 
-When Sogno runs from source, the current interpreter is used. When it runs as
+When Spark2Code runs from source, the current interpreter is used. When it runs as
 a compiled Windows program, ``sys.executable`` is the program itself, so the
 generated projects need the Python installed on the computer.
 """

@@ -9,7 +9,7 @@ from typing import Any
 from app.tools.text import read_text_file
 
 # Folders and files that belong to the environment, not to the project.
-SKIPPED_DIRS = {".venv", ".sogno", "__pycache__", ".pytest_cache", ".git"}
+SKIPPED_DIRS = {".venv", ".spark2code", "__pycache__", ".pytest_cache", ".git"}
 SKIPPED_SUFFIXES = {".pyc", ".pyo"}
 
 

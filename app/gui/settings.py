@@ -7,19 +7,19 @@ import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-KEYRING_SERVICE = "Sogno"
+KEYRING_SERVICE = "Spark2Code"
 KEYRING_USER = "groq_api_key"
 DEFAULT_MODEL = "llama-3.3-70b-versatile"
 
 
 def settings_dir() -> Path:
     base = os.getenv("APPDATA") or str(Path.home() / ".config")
-    return Path(base) / "Sogno"
+    return Path(base) / "Spark2Code"
 
 
 def default_projects_dir() -> Path:
     documents = Path.home() / "Documents"
-    return (documents if documents.is_dir() else Path.home()) / "Sogno"
+    return (documents if documents.is_dir() else Path.home()) / "Spark2Code"
 
 
 @dataclass

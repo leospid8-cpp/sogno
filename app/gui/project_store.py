@@ -11,7 +11,7 @@ from typing import Any
 
 from app.tools.filesystem import project_files
 
-STATE_DIR = ".sogno"
+STATE_DIR = ".spark2code"
 STATE_FILE = "stato.json"
 
 
@@ -54,7 +54,7 @@ def recent_projects(projects_root: Path, limit: int = 10) -> list[Path]:
 
 
 def export_zip(project_dir: Path, destination: Path) -> Path:
-    """Zip the project files (without .venv, caches and Sogno's own state)."""
+    """Zip the project files (without .venv, caches and Spark2Code's own state)."""
     with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for path in project_files(project_dir):
             archive.write(path, Path(project_dir.name) / path.relative_to(project_dir))
