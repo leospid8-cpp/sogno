@@ -29,6 +29,8 @@ def friendly_error(message: str) -> str:
         return "La richiesta supera i limiti del piano gratuito di Groq. Prova un'idea più piccola o un altro modello in Impostazioni."
     if "timeout" in lower:
         return "Groq non ha risposto in tempo. Riprova tra poco."
+    if "daily quota used on every" in lower or "per day" in lower:
+        return "Hai finito la quota giornaliera di Groq su tutte le chiavi e i modelli disponibili. Riprova più tardi o aggiungi una chiave di riserva in Impostazioni."
     if "rate limit" in lower or "429" in lower:
         return "Hai raggiunto il limite del piano gratuito di Groq. Aspetta qualche minuto e riprova."
     if "recursion" in lower:
