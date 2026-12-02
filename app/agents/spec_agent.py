@@ -101,8 +101,12 @@ def normalize_spec(spec: dict[str, Any], idea: str) -> dict[str, Any]:
     for required in ("main.py", "README.md"):
         if required not in file_structure:
             file_structure.append(required)
-    if framework == "none" and "tests/test_main.py" not in file_structure:
+    # Every project gets tests. Games keep their rules in logic.py, so the
+    # tests can check them without opening a window.
+    if "tests/test_main.py" not in file_structure:
         file_structure.append("tests/test_main.py")
+    if framework == "pygame" and not any(p not in ("main.py",) and p.endswith(".py") and "test" not in p for p in file_structure):
+        file_structure.insert(1, "logic.py")
     if framework != "none" and "requirements.txt" not in file_structure:
         file_structure.append("requirements.txt")
 

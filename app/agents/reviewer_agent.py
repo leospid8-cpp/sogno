@@ -317,7 +317,8 @@ class ReviewerAgent:
     def _snapshot(self) -> list[dict[str, str]]:
         from app.tools.filesystem import read_project_snapshot
 
-        return read_project_snapshot(self.config.generated_project_dir, limit_chars=3000)
+        # The whole files: with a cut snapshot the model believed the code ended halfway.
+        return read_project_snapshot(self.config.generated_project_dir, limit_chars=40000)
 
     # -- node ------------------------------------------------------------
 

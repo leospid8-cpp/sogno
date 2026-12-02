@@ -30,7 +30,8 @@ Rules:
 - framework is "none", "tkinter" or "pygame": pick the one that fits the idea best
 - choose "tkinter" when the user asks for a window or a graphical interface, "pygame" for games
 - if the idea needs a web server, a database server or another language, keep the core of the idea and list the rest in out_of_scope
-- file_structure must contain main.py and README.md, plus tests/test_main.py for command line tools
+- file_structure must contain main.py, README.md and tests/test_main.py
+- for games add logic.py with the rules, separate from main.py (window and drawing)
 - add requirements.txt only when a package outside the standard library is needed (for example pygame)
 - extra modules are allowed (for example storage.py) but keep the project small: at most 5 Python files
 - data may be saved to a local JSON file next to main.py
