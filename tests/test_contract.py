@@ -25,6 +25,26 @@ def main(argv=None) -> int:
     return 0
 
 
+class ModelChoiceTests(unittest.TestCase):
+    def test_keeps_available_model(self) -> None:
+        from app.llm import choose_model
+
+        self.assertEqual(choose_model("qwen/qwen3.8-27b", ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]), "qwen/qwen3.8-27b")
+
+    def test_replaces_retired_model(self) -> None:
+        from app.llm import choose_model
+
+        self.assertEqual(choose_model("llama-3.3-70b-versatile", ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]), "openai/gpt-oss-120b")
+
+    def test_model_errors_are_recognised(self) -> None:
+        from app.llm import _is_json_mode_error, _is_model_error
+
+        self.assertTrue(_is_model_error(404, "{}"))
+        self.assertTrue(_is_model_error(400, '{"error":{"message":"The model `x` has been decommissioned","code":"model_decommissioned"}}'))
+        self.assertFalse(_is_model_error(400, '{"error":{"message":"bad request"}}'))
+        self.assertTrue(_is_json_mode_error(400, '{"error":{"code":"json_validate_failed"}}'))
+
+
 if __name__ == "__main__":
     raise SystemExit(main())
 '''
