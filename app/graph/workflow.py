@@ -78,7 +78,7 @@ class SoftwareFactoryWorkflow:
         self.planner_agent = PlannerAgent(self.llm)
         self.builder_agent = BuilderAgent(self.llm, config)
         self.reviewer_agent = ReviewerAgent(self.llm, config)
-        self.refiner_agent = RefinerAgent(self.llm)
+        self.refiner_agent = RefinerAgent(self.llm, check_tests=self.reviewer_agent.failing_tests)
 
     def run_spec(self, state: WorkflowState) -> dict[str, Any]:
         return self.spec_agent.run(state)

@@ -165,6 +165,15 @@ class RefineTests(unittest.TestCase):
             names = [name for name, _ in run_steps(config, state, refine=True)]
             self.assertEqual(names[0], "refiner")
             self.assertEqual(names[-1], "done")
+
+            # A test that already fails becomes the first step of the change.
+            broken = config.generated_project_dir / "tests" / "test_broken.py"
+            broken.write_text("import unittest\n\n\nclass T(unittest.TestCase):\n    def test_x(self):\n        self.assertEqual((0, 1), (0, 0))\n", encoding="utf-8")
+            state["user_feedback"] = "aggiungi il punteggio"
+            steps = list(run_steps(config, state, refine=True))
+            first_tasks = steps[0][1]["tasks"]
+            self.assertEqual(first_tasks[0]["id"], "refine-0")
+            self.assertIn("tests/test_broken.py", first_tasks[0]["files"])
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

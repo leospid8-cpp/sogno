@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from pathlib import Path
+from typing import Callable
+
 from app.llm import GroqClient
 from app.state import WorkflowState
 from app.tools.file_blocks import format_file_blocks
@@ -14,8 +17,10 @@ from app.tools.prompt_loader import render_prompt
 class RefinerAgent:
     """Analyzes user feedback and creates targeted tasks for the builder."""
 
-    def __init__(self, llm: GroqClient) -> None:
+    def __init__(self, llm: GroqClient, check_tests: Callable[[Path], list[str]] | None = None) -> None:
         self.llm = llm
+        # Runs the project's tests and returns the failures (from the reviewer).
+        self.check_tests = check_tests
 
     def run(self, state: WorkflowState) -> dict[str, Any]:
         feedback = state.get("user_feedback", "")
@@ -83,6 +88,29 @@ class RefinerAgent:
 
         if not normalized_tasks:
             normalized_tasks = fallback["tasks"]
+
+        # Tests that already fail would block every step of the change, since
+        # the reviewer runs them each time: fixing them comes first.
+        failures = self.check_tests(root) if (self.check_tests and root) else []
+        if failures:
+            test_files = [f for f in existing_files if f.startswith("tests/") and f.endswith(".py")]
+            modules = [f for f in existing_files if f.endswith(".py") and not f.startswith("tests/") and f != "main.py"]
+            fix_files = [*modules, *test_files] or existing_files
+            normalized_tasks = [
+                {
+                    "id": "refine-0",
+                    "title": "Correggere i test che falliscono",
+                    "description": (
+                        "Some tests of the project fail before any change. Find out whether the rule code or the "
+                        "test is wrong and fix it, so that every test passes. Failure: " + " | ".join(failures)[:1500]
+                    ),
+                    "acceptance_criteria": ["All tests pass"],
+                    "files": fix_files,
+                    "status": "pending",
+                    "attempts": 0,
+                },
+                *[task for task in normalized_tasks if set(task["files"]) != set(fix_files)],
+            ]
 
         summary = str(result.get("summary", fallback["summary"]))
 

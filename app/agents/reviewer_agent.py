@@ -189,6 +189,13 @@ class ReviewerAgent:
             return [f"The game crashed right after starting: {_tail(text) or 'no error output'}"]
         return []
 
+    def failing_tests(self, project_root: Path) -> list[str]:
+        """The test failures of an existing project (empty when they pass)."""
+        if not (project_root / "tests").is_dir():
+            return []
+        self._prepare_environment(project_root)
+        return self._run_generated_tests(project_root)
+
     def _run_generated_tests(self, project_root: Path) -> list[str]:
         if not (project_root / "tests").is_dir():
             return []
