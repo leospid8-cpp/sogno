@@ -38,7 +38,7 @@ class AppConfig:
 
     project_root: Path
     groq_model: str = DEFAULT_MODEL
-    request_timeout: int = 120
+    request_timeout: int = 240
     max_task_retries: int = 3
     workspace_root: Path | None = None
     generated_project_name: str = "generated_project"
@@ -76,7 +76,7 @@ class AppConfig:
         return cls(
             project_root=project_root,
             groq_model=os.getenv("GROQ_MODEL", DEFAULT_MODEL),
-            request_timeout=int(os.getenv("GROQ_TIMEOUT", "120")),
+            request_timeout=int(os.getenv("GROQ_TIMEOUT", "240")),
             max_task_retries=int(os.getenv("MAX_TASK_RETRIES", "3")),
             use_mock_llm=use_mock,
         )

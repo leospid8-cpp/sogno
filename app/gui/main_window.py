@@ -73,6 +73,35 @@ AGENTS = [
     ("refiner", "Rifinitore", "Trasforma le tue richieste di modifica in passi"),
 ]
 
+def last_error_line(text: str) -> str:
+    """The most useful line of a test failure: the last 'SomethingError: ...' line."""
+    import re
+
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for line in reversed(lines):
+        if re.match(r"^[A-Za-z_.]*(Error|Exception|Failure)\b", line) or line.startswith("AssertionError"):
+            return line[:200]
+    return (lines[-1] if lines else text)[:200]
+
+
+def service_reason(message: str) -> str:
+    """Short Italian reason for an error from Groq."""
+    lower = message.lower()
+    if "timeout" in lower:
+        return "non ha risposto in tempo"
+    if "empty answer" in lower:
+        return "risposta vuota"
+    if "rate limit" in lower or "429" in lower:
+        return "limite di velocità"
+    if "http 5" in lower:
+        return "problema temporaneo dei server di Groq"
+    if "groq said:" in lower:
+        return message.split("Groq said:", 1)[1].strip()[:140]
+    if "http" in lower:
+        return message.split(":", 1)[-1].strip()[:140]
+    return message[:140]
+
+
 KIND_LABEL = {"none": "programma da riga di comando", "tkinter": "finestra con Tkinter", "pygame": "gioco con Pygame"}
 
 
@@ -436,8 +465,13 @@ class MainWindow(QMainWindow):
         self.open_btn.setEnabled(not running)
         self.refine_btn.setEnabled(not running and has_project and bool(self.state.get("spec")))
         self.feedback.setEnabled(not running and has_project)
-        for button in (self.run_btn, self.terminal_btn, self.tests_btn, self.folder_btn, self.zip_btn):
-            button.setEnabled(not running and has_project)
+        # The program can be tried at any time, even while the agents are still
+        # working on a later step or after a stop: main.py may already work.
+        can_try = has_project and (self.project_dir / "main.py").is_file() and bool(self.python_cmd)
+        for button in (self.run_btn, self.terminal_btn, self.tests_btn):
+            button.setEnabled(can_try)
+        for button in (self.folder_btn, self.zip_btn):
+            button.setEnabled(has_project)
         self.kill_btn.setEnabled(self.process is not None)
 
     def _reset_agents(self) -> None:
@@ -605,7 +639,7 @@ class MainWindow(QMainWindow):
             files = ", ".join(f.get("path", "") for f in out.get("files", []))
             if out.get("builder_error"):
                 if out.get("service_error"):
-                    self._log("Costruttore: Groq non ha restituito codice utilizzabile, riprovo.", theme.WARN)
+                    self._log(f"Costruttore: Groq non ha restituito codice utilizzabile ({service_reason(out['builder_error'])}). Riprovo.", theme.WARN)
                 else:
                     self._log("Costruttore: la risposta non era nel formato giusto, riprovo.", theme.WARN)
             else:
@@ -617,7 +651,11 @@ class MainWindow(QMainWindow):
             else:
                 issues = report.get("issues", [])
                 first = str(issues[0]) if issues else "da rifare"
-                if first.startswith(("AI service error", "Builder error")):
+                if first.startswith("Reviewer: "):
+                    first = first[len("Reviewer: "):]
+                if first.startswith("Generated tests failed"):
+                    first = "i test generati falliscono: " + last_error_line(first)
+                elif first.startswith(("AI service error", "Builder error")):
                     first = "il Costruttore non ha prodotto codice in questo tentativo"
                 elif len(first) > 160:
                     first = first[:160].rsplit(" ", 1)[0] + "... (dettagli nella scheda Revisione)"
@@ -630,6 +668,8 @@ class MainWindow(QMainWindow):
         self._refresh_tasks()
         self._refresh_files()
         self._refresh_review()
+        self._refresh_try_hint()
+        self._set_running(True)
 
     def _on_done(self, state: dict) -> None:
         self.state = state
@@ -680,6 +720,7 @@ class MainWindow(QMainWindow):
         self.python_cmd = list(cmd)
         if not cmd:
             self._log("Python non trovato: apri la Guida per installarlo.", theme.WARN)
+        self._set_running(self.worker is not None)
 
     # -- refresh ---------------------------------------------------------
 
@@ -808,6 +849,7 @@ class MainWindow(QMainWindow):
         env = QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONIOENCODING", "utf-8")
         env.insert("PYTHONUNBUFFERED", "1")
+        env.insert("PYGAME_HIDE_SUPPORT_PROMPT", "1")
         env.remove("PYTHONHOME")
         env.remove("PYTHONPATH")
         process.setProcessEnvironment(env)
@@ -817,7 +859,7 @@ class MainWindow(QMainWindow):
         process.errorOccurred.connect(lambda _err: self.output.appendPlainText("Non riesco ad avviare il programma."))
         self.process = process
         process.start(python[0], [*python[1:], *args])
-        self._set_running(False)
+        self._set_running(self.worker is not None)
 
     def _run_program(self) -> None:
         if self._framework() in GUI_FRAMEWORKS:

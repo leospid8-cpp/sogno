@@ -37,6 +37,11 @@ def _child_env() -> dict[str, str]:
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env.pop("PYTHONHOME", None)
     env.pop("PYTHONPATH", None)
+    # Checks and tests run without a screen or sound card: Pygame must not
+    # open a window, and its banner must not hide the real test output.
+    env["SDL_VIDEODRIVER"] = "dummy"
+    env["SDL_AUDIODRIVER"] = "dummy"
+    env["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
     return env
 
 
@@ -334,7 +339,7 @@ class ReviewerAgent:
                 "final_output": final_output,
             }
 
-        is_rate_limit = self._is_rate_limit_error(review_report)
+        is_rate_limit = False
 
         if is_rate_limit:
             logs.append("Rate limit detected in review: waiting 10s before a single retry.")

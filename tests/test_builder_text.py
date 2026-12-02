@@ -111,5 +111,43 @@ class ContinuationTests(unittest.TestCase):
         self.assertNotIn("response_format", sent[0])
 
 
+class RateLimitTests(unittest.TestCase):
+    def _client_with(self, responses):
+        import httpx
+
+        import app.llm as llm
+
+        config = AppConfig(project_root=Path.cwd(), api_key="test")
+        client = GroqClient(config)
+        sent = []
+
+        def fake_post(url, json=None, headers=None, timeout=None):
+            sent.append(json)
+            code, body = responses[min(len(sent) - 1, len(responses) - 1)]
+            return httpx.Response(code, text=body, request=httpx.Request("POST", url))
+
+        self._orig = (llm.httpx.post, llm.time.sleep)
+        llm.httpx.post = fake_post
+        llm.time.sleep = lambda s: None
+        self.addCleanup(lambda: setattr(llm.httpx, "post", self._orig[0]))
+        self.addCleanup(lambda: setattr(llm.time, "sleep", self._orig[1]))
+        return client, sent
+
+    def test_persistent_rate_limit_stops_with_a_fatal_error(self) -> None:
+        client, sent = self._client_with([(429, '{"error":{"message":"try again in 1s"}}')])
+        with self.assertRaises(RuntimeError) as ctx:
+            client.generate_text("p", "")
+        self.assertTrue(is_fatal_service_error(str(ctx.exception)))
+        self.assertLessEqual(len(sent), 4)
+
+    def test_request_too_large_asks_for_fewer_tokens(self) -> None:
+        answer = "=== FILE: main.py ===\nx = 1\n=== END FILE ==="
+        ok = json.dumps({"choices": [{"message": {"content": answer}, "finish_reason": "stop"}]})
+        client, sent = self._client_with([(413, '{"error":{"message":"Request too large"}}'), (200, ok)])
+        text = client.generate_text("p", "")
+        self.assertIn("x = 1", text)
+        self.assertLess(sent[1]["max_tokens"], sent[0]["max_tokens"])
+
+
 if __name__ == "__main__":
     unittest.main()

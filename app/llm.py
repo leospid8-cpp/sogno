@@ -15,7 +15,7 @@ from app.tools.json_utils import extract_json_payload
 
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 MAX_RETRIES = 3
-TEXT_MAX_TOKENS = 16000
+TEXT_MAX_TOKENS = 8000
 
 
 def _parse_retry_seconds(error_body: str) -> float:
@@ -90,6 +90,17 @@ def choose_model(current: str, available: list[str]) -> str:
     return available[0]
 
 
+def groq_error_message(body: str) -> str:
+    """The human-readable message inside a Groq error body (without failed_generation)."""
+    try:
+        error = json.loads(body).get("error", {})
+        message = str(error.get("message") or body)
+        code = error.get("code")
+        return f"{message} ({code})" if code else message
+    except (ValueError, AttributeError):
+        return body[:300]
+
+
 def _is_model_error(code: int, body: str) -> bool:
     lower = body.lower()
     return code == 404 or (
@@ -110,10 +121,15 @@ class GroqClient:
         self.config = config
 
     def _call_api(self, payload: dict[str, Any], api_key: str) -> str:
-        """Send request to Groq with retry on 429."""
-        last_exc: Exception | None = None
+        """Send a request to Groq, waiting and retrying on rate limits.
 
-        for attempt in range(1, MAX_RETRIES + 2):
+        Every failure ends in a RuntimeError whose text says what happened
+        (rate limit, request too large, timeout, HTTP error with Groq's own
+        message), so the interface can show the real reason.
+        """
+        rate_limited = 0
+        adjustments = 0
+        while True:
             try:
                 resp = httpx.post(
                     GROQ_API_URL,
@@ -126,40 +142,47 @@ class GroqClient:
             except httpx.HTTPStatusError as exc:
                 code = exc.response.status_code
                 error_body = exc.response.text
+                reason = groq_error_message(error_body)
 
-                if code == 429 and attempt < MAX_RETRIES:
-                    wait = _parse_retry_seconds(error_body) + 1.0
-                    print(f"Rate limit raggiunto, attendo {wait:.0f}s... (tentativo {attempt}/{MAX_RETRIES})")
-                    time.sleep(wait)
-                    last_exc = exc
+                too_large = code == 413 or "request too large" in error_body.lower()
+                if too_large and payload.get("max_tokens", 0) > 2000 and adjustments < 3:
+                    # On the free plan max_tokens counts towards the tokens-per-minute
+                    # limit: ask for less and rely on continuation.
+                    payload = {**payload, "max_tokens": payload["max_tokens"] // 2}
+                    adjustments += 1
                     continue
-
-                if _is_json_mode_error(code, error_body) and "response_format" in payload:
+                if code == 429 and rate_limited < MAX_RETRIES:
+                    rate_limited += 1
+                    wait = min(_parse_retry_seconds(error_body) + 1.0, 60.0)
+                    print(f"Rate limit raggiunto, attendo {wait:.0f}s... (tentativo {rate_limited}/{MAX_RETRIES})")
+                    time.sleep(wait)
+                    continue
+                if code == 429:
+                    raise RuntimeError(f"Groq rate limit: retries exhausted. Groq said: {reason}") from exc
+                if _is_json_mode_error(code, error_body) and "response_format" in payload and adjustments < 3:
                     # Some models reject JSON mode or fail its validation:
                     # ask again without it, the prompt already demands JSON.
                     payload = {k: v for k, v in payload.items() if k != "response_format"}
-                    last_exc = exc
+                    adjustments += 1
                     continue
                 if code == 401:
                     raise RuntimeError("Groq authentication failed: check GROQ_API_KEY.") from exc
                 if _is_model_error(code, error_body):
-                    raise RuntimeError(
-                        f"Groq model not found: {self.config.groq_model}. Groq said: {error_body[:400]}"
-                    ) from exc
+                    raise RuntimeError(f"Groq model not found: {self.config.groq_model}. Groq said: {reason}") from exc
+                if too_large:
+                    raise RuntimeError(f"Groq request too large for the plan limits. Groq said: {reason}") from exc
+                raise RuntimeError(f"Groq returned HTTP {code}: {reason}") from exc
+            except httpx.TimeoutException as exc:
                 raise RuntimeError(
-                    f"Groq returned HTTP {code}: {error_body}"
+                    f"Groq did not answer within {self.config.request_timeout} seconds (timeout)."
                 ) from exc
             except httpx.ConnectError as exc:
                 raise RuntimeError(
                     "Groq API is not reachable. Check your network or set GROQ_USE_MOCK=1 "
                     "for deterministic local tests."
                 ) from exc
-            except Exception as exc:
-                raise RuntimeError("Groq request failed before a valid response was received.") from exc
-
-        raise RuntimeError(
-            f"Groq rate limit: max {MAX_RETRIES} retries exhausted."
-        ) from last_exc
+            except httpx.HTTPError as exc:
+                raise RuntimeError(f"Groq request failed: {exc.__class__.__name__}.") from exc
 
     def generate_json(self, prompt: str, fallback: dict[str, Any]) -> dict[str, Any]:
         if self.config.use_mock_llm:
@@ -244,6 +267,8 @@ class GroqClient:
                 raise RuntimeError("Groq returned an invalid response payload.") from exc
             content = (choice.get("message") or {}).get("content") or ""
             parts.append(content)
+            if not content.strip() and choice.get("finish_reason") != "length":
+                raise RuntimeError(f"Groq returned an empty answer (finish_reason: {choice.get('finish_reason')}).")
             if choice.get("finish_reason") != "length":
                 break
             messages = [
@@ -259,5 +284,5 @@ def is_fatal_service_error(message: str) -> bool:
     lower = message.lower()
     return any(
         marker in lower
-        for marker in ("authentication failed", "model not found", "not reachable", "retries exhausted", "groq_api_key is not set")
+        for marker in ("authentication failed", "model not found", "not reachable", "retries exhausted", "groq_api_key is not set", "too large")
     )

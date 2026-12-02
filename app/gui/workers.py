@@ -24,6 +24,10 @@ def friendly_error(message: str) -> str:
         return "Groq non accetta la chiave. Controllala in Impostazioni o creane una nuova."
     if "not reachable" in lower or "connecterror" in lower:
         return "Non riesco a raggiungere Groq. Controlla la connessione a internet."
+    if "too large" in lower:
+        return "La richiesta supera i limiti del piano gratuito di Groq. Prova un'idea più piccola o un altro modello in Impostazioni."
+    if "timeout" in lower:
+        return "Groq non ha risposto in tempo. Riprova tra poco."
     if "rate limit" in lower or "429" in lower:
         return "Hai raggiunto il limite del piano gratuito di Groq. Aspetta qualche minuto e riprova."
     if "recursion" in lower:
