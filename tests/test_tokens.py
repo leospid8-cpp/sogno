@@ -37,7 +37,8 @@ class TokenLimitTests(unittest.TestCase):
 
     def test_too_large_learns_the_limit_and_asks_for_less(self) -> None:
         sent = []
-        ok = json.dumps({"choices": [{"message": {"content": '{"a": 1}'}, "finish_reason": "stop"}]})
+        answer = "=== FILE: main.py ===\nx = 1\n=== END FILE ==="
+        ok = json.dumps({"choices": [{"message": {"content": answer}, "finish_reason": "stop"}]})
 
         def fake_post(url, json=None, headers=None, timeout=None):
             sent.append(json)
@@ -48,13 +49,68 @@ class TokenLimitTests(unittest.TestCase):
         llm.httpx.post = fake_post
         self.addCleanup(setattr, llm.httpx, "post", original)
         client = GroqClient(AppConfig(project_root=Path.cwd(), api_key="k", groq_model="m"))
-        self.assertEqual(client.generate_json("prompt", {}), {"a": 1})
+        self.assertIn("x = 1", client.generate_text("prompt", ""))
         self.assertLess(sent[1]["max_tokens"], sent[0]["max_tokens"])
         self.assertEqual(GroqClient.token_limits["m"], 8000)
 
         # The next request already respects the learned limit.
         payload = client._fit_to_limit({"model": "m", "max_tokens": 8000, "messages": [{"content": "x" * 16000}]})
         self.assertLessEqual(payload["max_tokens"], 8000 - 5000)
+
+
+DAILY = json.dumps({"error": {
+    "message": "Rate limit reached for model `m` on tokens per day (TPD): Limit 200000, Used 199443, Requested 2052. "
+               "Please try again in 10m45.84s.", "type": "tokens", "code": "rate_limit_exceeded"}})
+OK_TEXT = json.dumps({"choices": [{"message": {"content": "=== FILE: main.py ===\nx = 1\n=== END FILE ==="}, "finish_reason": "stop"}]})
+
+
+class BackupRouteTests(unittest.TestCase):
+    def setUp(self) -> None:
+        llm._exhausted_until.clear()
+        llm._pause_until.clear()
+        self.addCleanup(llm._exhausted_until.clear)
+        self.notices = []
+        original_notify = llm.notify
+        llm.notify = self.notices.append
+        self.addCleanup(setattr, llm, "notify", original_notify)
+
+    def _fake(self, answer):
+        sent = []
+
+        def fake_post(url, json=None, headers=None, timeout=None):
+            sent.append((headers["Authorization"], json["model"]))
+            code, body = answer(headers["Authorization"], json["model"])
+            return httpx.Response(code, text=body, request=httpx.Request("POST", url))
+
+        original = llm.httpx.post
+        llm.httpx.post = fake_post
+        self.addCleanup(setattr, llm.httpx, "post", original)
+        return sent
+
+    def test_retry_time_with_minutes(self) -> None:
+        self.assertAlmostEqual(llm._parse_retry_seconds(DAILY), 645.84, places=2)
+        self.assertAlmostEqual(llm._parse_retry_seconds('{"m":"try again in 4.5s"}'), 4.5)
+
+    def test_daily_limit_moves_to_the_backup_key(self) -> None:
+        sent = self._fake(lambda auth, model: (429, DAILY) if auth == "Bearer main" else (200, OK_TEXT))
+        config = AppConfig(project_root=Path.cwd(), api_key="main", api_keys=["main", "backup"], groq_model="m")
+        self.assertIn("x = 1", GroqClient(config).generate_text("p", ""))
+        self.assertEqual([a for a, _ in sent], ["Bearer main", "Bearer backup"])
+        self.assertTrue(any("riserva" in n for n in self.notices))
+
+    def test_then_moves_to_a_backup_model(self) -> None:
+        sent = self._fake(lambda auth, model: (429, DAILY) if model == "m" else (200, OK_TEXT))
+        config = AppConfig(project_root=Path.cwd(), api_key="main", groq_model="m", fallback_models=["other"])
+        GroqClient(config).generate_text("p", "")
+        self.assertEqual(sent[-1][1], "other")
+        self.assertEqual(config.groq_model, "other")
+
+    def test_all_routes_used_is_a_clear_fatal_error(self) -> None:
+        self._fake(lambda auth, model: (429, DAILY))
+        config = AppConfig(project_root=Path.cwd(), api_key="main", api_keys=["main", "backup"], groq_model="m")
+        with self.assertRaises(RuntimeError) as ctx:
+            GroqClient(config).generate_text("p", "")
+        self.assertIn("retries exhausted", str(ctx.exception))
 
 
 class ContextTests(unittest.TestCase):

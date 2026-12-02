@@ -346,7 +346,11 @@ class ReviewerAgent:
         local_report = self._local_validation(current_task, state.get("last_builder_output", {}), spec)
         local_report["attempt"] = state.get("attempt_count", 0) + 1
 
-        if local_report["status"] == "retry":
+        # The scaffold and the docs step are judged by the real checks only:
+        # asking the model there spends tokens for little gain.
+        if local_report["status"] == "approved" and current_task.get("id") in ("task-1", "task-3"):
+            review_report = local_report  # type: ignore[assignment]
+        elif local_report["status"] == "retry":
             review_report: ReviewReport = local_report  # type: ignore[assignment]
         else:
             try:

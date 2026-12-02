@@ -10,6 +10,7 @@ from pathlib import Path
 
 from app.agents.builder_agent import BuilderAgent
 from app.config import AppConfig
+import app.llm as llm_module
 from app.llm import GroqClient, is_fatal_service_error
 from app.tools.file_blocks import format_file_blocks, parse_file_blocks
 
@@ -138,7 +139,7 @@ class RateLimitTests(unittest.TestCase):
         with self.assertRaises(RuntimeError) as ctx:
             client.generate_text("p", "")
         self.assertTrue(is_fatal_service_error(str(ctx.exception)))
-        self.assertLessEqual(len(sent), 4)
+        self.assertLessEqual(len(sent), llm_module.RATE_LIMIT_WAITS + 1)
 
     def test_request_too_large_asks_for_fewer_tokens(self) -> None:
         answer = "=== FILE: main.py ===\nx = 1\n=== END FILE ==="

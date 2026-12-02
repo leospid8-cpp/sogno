@@ -44,6 +44,8 @@ class AppConfig:
     generated_project_name: str = "generated_project"
     use_mock_llm: bool = False
     api_key: str = ""
+    api_keys: list[str] = field(default_factory=list)  # backup keys, tried in order
+    fallback_models: list[str] = field(default_factory=list)  # models with their own daily quota
     python_cmd: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:

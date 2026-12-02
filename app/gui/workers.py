@@ -8,7 +8,8 @@ from typing import Any
 from PySide6.QtCore import QThread, Signal
 
 from app.config import AppConfig
-from app.llm import check_api_key, choose_model, list_models
+import app.llm as llm
+from app.llm import PREFERRED_MODELS, check_api_key, choose_model, list_models
 from app.runner import run_steps
 from app.tools.python_env import find_python, python_version
 
@@ -40,6 +41,7 @@ class RunWorker(QThread):
     finished_ok = Signal(dict)
     failed = Signal(str, str)
     model_changed = Signal(str, str)
+    notice = Signal(str)
 
     def __init__(self, config: AppConfig, state: dict[str, Any], refine: bool) -> None:
         super().__init__()
@@ -63,9 +65,13 @@ class RunWorker(QThread):
             old = self.config.groq_model
             self.config.groq_model = chosen
             self.model_changed.emit(old, chosen)
+        # Each model has its own daily quota: the others are a reserve.
+        self.config.fallback_models = [m for m in PREFERRED_MODELS if m in available and m != chosen]
 
     def run(self) -> None:
         last: dict[str, Any] = dict(self.state)
+        previous_notify = llm.notify
+        llm.notify = self.notice.emit  # waits and switches appear in the diary
         try:
             self._check_model()
             for name, state in run_steps(self.config, self.state, refine=self.refine, should_stop=lambda: self._stop):
@@ -77,6 +83,8 @@ class RunWorker(QThread):
             traceback.print_exc()
             self.failed.emit(friendly_error(str(exc)), str(exc))
             return
+        finally:
+            llm.notify = previous_notify
         self.finished_ok.emit(last)
 
 

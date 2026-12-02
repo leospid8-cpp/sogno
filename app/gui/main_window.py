@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -41,10 +42,18 @@ from PySide6.QtWidgets import (
 
 import app as app_package
 from app.config import AppConfig
-from app.llm import choose_model, list_models
+from app.llm import check_api_key, choose_model, list_models
 from app.gui import theme
 from app.gui.project_store import export_zip, load_state, new_project_dir, recent_projects, save_state
-from app.gui.settings import Settings, delete_api_key, load_api_key, mask_key
+from app.gui.settings import (
+    Settings,
+    delete_api_key,
+    delete_backup_key,
+    load_api_key,
+    load_backup_key,
+    mask_key,
+    save_backup_key,
+)
 from app.gui.widgets import AgentStep, PythonHighlighter, panel, section
 from app.gui.workers import PythonCheckWorker, RunWorker
 from app.gui.wizard import SetupWizard
@@ -128,6 +137,22 @@ class SettingsDialog(QDialog):
         key_row.addWidget(remove)
         form.addRow("Chiave Groq", key_row)
 
+        backup = load_backup_key()
+        backup_row = QHBoxLayout()
+        self.backup_label = QLabel(mask_key(backup) if backup else "nessuna")
+        backup_change = QPushButton("Aggiungi o cambia")
+        backup_change.clicked.connect(self._change_backup)
+        backup_remove = QPushButton("Elimina")
+        backup_remove.clicked.connect(self._remove_backup)
+        backup_row.addWidget(self.backup_label, 1)
+        backup_row.addWidget(backup_change)
+        backup_row.addWidget(backup_remove)
+        form.addRow("Chiave di riserva", backup_row)
+        backup_note = QLabel("Si usa da sola quando la chiave principale finisce la quota di Groq. Può essere di un altro account.")
+        backup_note.setObjectName("muted")
+        backup_note.setWordWrap(True)
+        form.addRow("", backup_note)
+
         model_row = QHBoxLayout()
         self.model = QComboBox()
         self.model.setEditable(True)
@@ -192,6 +217,33 @@ class SettingsDialog(QDialog):
         SetupWizard(self.settings, self, start_at_key=True).exec()
         key = load_api_key()
         self.key_label.setText(mask_key(key) if key else "nessuna chiave salvata")
+
+    def _change_backup(self) -> None:
+        key, ok = QInputDialog.getText(
+            self, "Chiave di riserva", "Incolla la seconda chiave Groq (inizia con gsk_):", QLineEdit.EchoMode.Password
+        )
+        key = key.strip()
+        if not ok or not key:
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            valid, reason = check_api_key(key)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not valid and reason == "invalid":
+            QMessageBox.warning(self, "Chiave non valida", "Groq non accetta questa chiave. Controlla di averla copiata tutta.")
+            return
+        if not valid:
+            QMessageBox.warning(self, "Verifica non riuscita", "Non riesco a verificare la chiave con Groq adesso. Riprova tra poco.")
+            return
+        if save_backup_key(key):
+            self.backup_label.setText(mask_key(key))
+        else:
+            QMessageBox.warning(self, "Chiave non salvata", "Non riesco a salvarla nella Gestione credenziali di Windows.")
+
+    def _remove_backup(self) -> None:
+        delete_backup_key()
+        self.backup_label.setText("nessuna")
 
     def _remove_key(self) -> None:
         delete_api_key()
@@ -490,6 +542,7 @@ class MainWindow(QMainWindow):
             groq_model=self.settings.model,
             use_mock_llm=MOCK,
             api_key=self._api_key(),
+            api_keys=[k for k in (self._api_key(), load_backup_key()) if k],
             python_cmd=list(self.python_cmd),
         )
 
@@ -560,6 +613,7 @@ class MainWindow(QMainWindow):
         self.worker.finished_ok.connect(self._on_done)
         self.worker.failed.connect(self._on_failed)
         self.worker.model_changed.connect(self._on_model_changed)
+        self.worker.notice.connect(lambda text: self._log(text, theme.MUTED))
         self._set_running(True)
         self._refresh_project_ui()
         self.worker.start()

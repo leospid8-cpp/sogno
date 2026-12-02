@@ -15,17 +15,75 @@ from app.tools.json_utils import extract_json_payload
 
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 MAX_RETRIES = 3
-TEXT_MAX_TOKENS = 8000
-JSON_MAX_TOKENS = 2048
+TEXT_MAX_TOKENS = 6000
+JSON_MAX_TOKENS = 1024
+RATE_LIMIT_WAITS = 8
+LOW_BUDGET_TOKENS = 3000
 MIN_ANSWER_TOKENS = 1024
 
 
-def _parse_retry_seconds(error_body: str) -> float:
-    """Extract wait seconds from a Groq 429 message like 'try again in 4.88s'."""
-    match = re.search(r"try again in (\d+(?:\.\d+)?)s", error_body, re.IGNORECASE)
+def _duration_seconds(text: str) -> float | None:
+    match = re.search(r"(?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+(?:\.\d+)?)s)?", text.strip())
+    if not match or not any(match.groups()):
+        return None
+    hours, minutes, seconds = match.groups()
+    return int(hours or 0) * 3600 + int(minutes or 0) * 60 + float(seconds or 0)
+
+
+def _parse_retry_seconds(error_body: str, headers: Any = None) -> float:
+    """Seconds to wait, from Groq's 'try again in 10m45.8s' or the retry-after header."""
+    match = re.search(r"try again in ([0-9hms.]+)", error_body, re.IGNORECASE)
     if match:
-        return float(match.group(1))
+        value = _duration_seconds(match.group(1))
+        if value is not None:
+            return value
+    if headers is not None:
+        try:
+            return float(headers.get("retry-after"))
+        except (TypeError, ValueError):
+            pass
     return 5.0
+
+
+# Shared by every client in the program: which key and model pair is out of
+# quota until when, and when to pause before the next request.
+_exhausted_until: dict[tuple[str, str], float] = {}
+_pause_until: dict[tuple[str, str], float] = {}
+
+
+def _key_id(key: str) -> str:
+    """A short id for a key, so the key itself is never kept in these tables."""
+    import hashlib
+
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+
+
+def _remember_budget(key: str, model: str, headers: Any) -> None:
+    """Groq says in the headers how many tokens are left this minute: when few
+    are left, the next request waits for the reset instead of failing."""
+    try:
+        remaining = int(headers.get("x-ratelimit-remaining-tokens"))
+    except (TypeError, ValueError):
+        return
+    if remaining >= LOW_BUDGET_TOKENS:
+        return
+    reset = _duration_seconds(str(headers.get("x-ratelimit-reset-tokens") or "")) or 10.0
+    _pause_until[(_key_id(key), model)] = time.time() + min(reset, 65.0)
+
+
+def _respect_pause(key: str, model: str) -> None:
+    wait = _pause_until.pop((_key_id(key), model), 0) - time.time()
+    if wait > 0.5:
+        notify(f"Rallento per non superare il limite al minuto di Groq: aspetto {wait:.0f} secondi.")
+        time.sleep(wait)
+
+
+def _print_notice(message: str) -> None:
+    print(message)
+
+
+# The interface replaces this to show waits and switches in the diary.
+notify = _print_notice
 
 
 GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models"
@@ -157,24 +215,46 @@ class GroqClient:
         room = limit - estimate_tokens(payload) - 300
         return {**payload, "max_tokens": max(MIN_ANSWER_TOKENS, min(payload["max_tokens"], room))}
 
+    def _routes(self, first_key: str, model: str) -> list[tuple[str, str]]:
+        """Key and model pairs to try, in order: the main key, then the backup
+        key, then the same keys on the backup models (each model on Groq has
+        its own daily quota)."""
+        keys = [first_key, *[k for k in self.config.api_keys if k and k != first_key]]
+        models = [model, *[m for m in self.config.fallback_models if m != model]]
+        return [(k, m) for m in models for k in keys]
+
     def _call_api(self, payload: dict[str, Any], api_key: str) -> str:
-        """Send a request to Groq, waiting and retrying on rate limits.
+        """Send a request to Groq. On a per-minute limit it waits and tries
+        again; on a daily limit it moves to the backup key or model.
 
         Every failure ends in a RuntimeError whose text says what happened
         (rate limit, request too large, timeout, HTTP error with Groq's own
         message), so the interface can show the real reason.
         """
+        routes = self._routes(api_key, str(payload.get("model")))
+        route = 0
         rate_limited = 0
         adjustments = 0
         while True:
+            key, model = routes[route]
+            if _exhausted_until.get((_key_id(key), model), 0) > time.time():
+                route += 1
+                if route >= len(routes):
+                    raise RuntimeError("Groq rate limit: retries exhausted. Daily quota used on every key and model.")
+                continue
+            if payload.get("model") != model:
+                payload = self._fit_to_limit({**payload, "model": model})
+                self.config.groq_model = model
+            _respect_pause(key, model)
             try:
                 resp = httpx.post(
                     GROQ_API_URL,
                     json=payload,
-                    headers={"Authorization": f"Bearer {api_key}"},
+                    headers={"Authorization": f"Bearer {key}"},
                     timeout=self.config.request_timeout,
                 )
                 resp.raise_for_status()
+                _remember_budget(key, model, resp.headers)
                 return resp.text
             except httpx.HTTPStatusError as exc:
                 code = exc.response.status_code
@@ -183,8 +263,8 @@ class GroqClient:
 
                 too_large = code == 413 or "request too large" in error_body.lower()
                 limits = parse_token_limit(error_body)
-                if limits and (too_large or limits[1] > limits[0]):
-                    self.token_limits[str(payload.get("model"))] = limits[0]
+                if limits and too_large:
+                    self.token_limits[model] = limits[0]
                 if too_large and adjustments < 3:
                     smaller = self._shrink_answer(payload, limits)
                     if smaller is not None:
@@ -192,13 +272,26 @@ class GroqClient:
                         payload = smaller
                         adjustments += 1
                         continue
-                if code == 429 and rate_limited < MAX_RETRIES:
-                    rate_limited += 1
-                    wait = min(_parse_retry_seconds(error_body) + 1.0, 60.0)
-                    print(f"Rate limit raggiunto, attendo {wait:.0f}s... (tentativo {rate_limited}/{MAX_RETRIES})")
-                    time.sleep(wait)
-                    continue
                 if code == 429:
+                    wait = _parse_retry_seconds(error_body, exc.response.headers)
+                    daily = "per day" in error_body.lower() or wait > 90
+                    if daily:
+                        # This key has used today's quota for this model: next route.
+                        _exhausted_until[(_key_id(key), model)] = time.time() + max(wait, 60)
+                        route += 1
+                        rate_limited = 0
+                        if route >= len(routes):
+                            raise RuntimeError(f"Groq rate limit: retries exhausted. Groq said: {reason}") from exc
+                        next_key, next_model = routes[route]
+                        what = "la chiave di riserva" if next_key != key else f"il modello {next_model}"
+                        notify(f"Quota giornaliera di Groq finita per {model}: passo a {what}.")
+                        continue
+                    if rate_limited < RATE_LIMIT_WAITS:
+                        rate_limited += 1
+                        wait = min(wait + 1.0, 65.0)
+                        notify(f"Limite al minuto di Groq: aspetto {wait:.0f} secondi e riprovo.")
+                        time.sleep(wait)
+                        continue
                     raise RuntimeError(f"Groq rate limit: retries exhausted. Groq said: {reason}") from exc
                 if _is_json_mode_error(code, error_body) and "response_format" in payload and adjustments < 3:
                     # Some models reject JSON mode or fail its validation:
@@ -207,9 +300,13 @@ class GroqClient:
                     adjustments += 1
                     continue
                 if code == 401:
+                    if route + 1 < len(routes) and routes[route + 1][0] != key:
+                        route += 1
+                        notify("La chiave principale non è valida: uso la chiave di riserva.")
+                        continue
                     raise RuntimeError("Groq authentication failed: check GROQ_API_KEY.") from exc
                 if _is_model_error(code, error_body):
-                    raise RuntimeError(f"Groq model not found: {self.config.groq_model}. Groq said: {reason}") from exc
+                    raise RuntimeError(f"Groq model not found: {model}. Groq said: {reason}") from exc
                 if too_large:
                     raise RuntimeError(f"Groq request too large for the plan limits. Groq said: {reason}") from exc
                 raise RuntimeError(f"Groq returned HTTP {code}: {reason}") from exc

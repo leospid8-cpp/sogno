@@ -9,6 +9,7 @@ from pathlib import Path
 
 KEYRING_SERVICE = "Spark2Code"
 KEYRING_USER = "groq_api_key"
+KEYRING_BACKUP_USER = "groq_api_key_2"
 from app.config import DEFAULT_MODEL
 
 
@@ -94,6 +95,29 @@ def save_api_key(key: str) -> bool:
     except Exception:
         _session_key = key
         return False
+
+
+def load_backup_key() -> str:
+    """The second Groq key, used when the first one reaches its limits."""
+    try:
+        return _keyring().get_password(KEYRING_SERVICE, KEYRING_BACKUP_USER) or ""
+    except Exception:
+        return ""
+
+
+def save_backup_key(key: str) -> bool:
+    try:
+        _keyring().set_password(KEYRING_SERVICE, KEYRING_BACKUP_USER, key.strip())
+        return True
+    except Exception:
+        return False
+
+
+def delete_backup_key() -> None:
+    try:
+        _keyring().delete_password(KEYRING_SERVICE, KEYRING_BACKUP_USER)
+    except Exception:
+        pass
 
 
 def delete_api_key() -> None:
