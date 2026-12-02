@@ -66,6 +66,10 @@ def main() -> int:
     window = MainWindow()
     window.showMaximized()
     QTimer.singleShot(250, window.maybe_show_guide)
+    # A project folder given on the command line is opened right away.
+    folders = [Path(arg) for arg in sys.argv[1:] if not arg.startswith("-") and Path(arg).is_dir()]
+    if folders:
+        QTimer.singleShot(400, lambda: window._open_project(folders[0]))
     return qt_app.exec()
 
 

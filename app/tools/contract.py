@@ -119,6 +119,10 @@ def find_gui_test_issues(test_source: str, filename: str) -> list[str]:
             continue
         func = node.func
         called = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+        owner = func.value.id if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) else ""
+        # unittest.main() and pytest.main() only start the test runner.
+        if owner in {"unittest", "pytest"}:
+            continue
         if called in {"main", "mainloop", "run_game", "game_loop"}:
             return [
                 f"{filename} calls {called}(), which opens the window and runs the game loop forever, so the tests "
