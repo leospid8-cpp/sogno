@@ -26,41 +26,34 @@ def _normalize_text_list(value: Any) -> list[str]:
     return items
 
 
-def _infer_language(idea: str) -> str:
-    """Best-effort language inference from the idea text."""
-    lower = idea.lower()
-    hints = {
-        "javascript": ["javascript", "node", "express", "react", "vue", "angular", "npm", "typescript", "ts "],
-        "cpp": ["c++", "cpp", "opengl", "sdl", "unreal"],
-        "rust": ["rust", "cargo"],
-        "go": ["golang", " go "],
-        "java": ["java ", "spring", "maven", "gradle"],
-        "csharp": ["c#", "csharp", ".net", "unity"],
-    }
-    for lang, markers in hints.items():
-        if any(m in lower for m in markers):
-            return lang
-    return "python"
+SUPPORTED_FRAMEWORKS = ("none", "tkinter", "pygame")
+
+GUI_HINTS = {
+    "pygame": ["pygame", "gioco", "game", "videogioco", "arcade", "platform"],
+    "tkinter": ["tkinter", "gui", "interfaccia grafica", "finestra", "window", "desktop app", "app desktop"],
+}
 
 
 def _infer_framework(idea: str) -> str:
     """Best-effort framework inference from the idea text."""
     lower = idea.lower()
-    hints = {
-        "flask": ["flask", "web app python", "api rest python"],
-        "django": ["django"],
-        "fastapi": ["fastapi"],
-        "react": ["react"],
-        "vue": ["vue"],
-        "express": ["express"],
-        "pygame": ["pygame", "gioco python", "game python", "python game"],
-        "tkinter": ["tkinter", "gui python", "interfaccia grafica"],
-        "qt": ["pyqt", "qt"],
-    }
-    for fw, markers in hints.items():
+    for fw, markers in GUI_HINTS.items():
         if any(m in lower for m in markers):
             return fw
     return "none"
+
+
+def _supported_framework(value: str, idea: str) -> tuple[str, str]:
+    """Map any framework to one Sogno can verify. Returns (framework, dropped)."""
+    framework = value.strip().lower() or "none"
+    if framework in SUPPORTED_FRAMEWORKS:
+        return framework, ""
+    if framework in {"qt", "pyqt", "pyqt5", "pyqt6", "pyside", "pyside6", "wx", "kivy"}:
+        return "tkinter", framework
+    if framework in {"pyglet", "arcade"}:
+        return "pygame", framework
+    inferred = _infer_framework(idea)
+    return inferred, framework
 
 
 def normalize_spec(spec: dict[str, Any], idea: str) -> dict[str, Any]:
@@ -90,12 +83,28 @@ def normalize_spec(spec: dict[str, Any], idea: str) -> dict[str, Any]:
             "Core use case is represented in code",
         ]
 
-    language = str(spec.get("language") or _infer_language(idea)).strip().lower()
-    framework = str(spec.get("framework") or _infer_framework(idea)).strip().lower()
+    # The beta builds and verifies only Python projects: a command line tool,
+    # a Tkinter window or a Pygame game. Everything else is out of scope.
+    language = "python"
+    requested_language = str(spec.get("language") or "python").strip().lower()
+    framework, dropped = _supported_framework(str(spec.get("framework") or _infer_framework(idea)), idea)
+    if requested_language not in {"python", ""}:
+        out_of_scope.append(f"{requested_language} (Sogno builds Python projects only)")
+    if dropped:
+        out_of_scope.append(f"{dropped} (replaced with {framework})")
 
-    file_structure = _normalize_text_list(spec.get("file_structure"))
-    if not file_structure:
-        file_structure = ["main.py"] if language == "python" else [f"main.{language}"]
+    file_structure = [
+        path.replace("\\", "/")
+        for path in _normalize_text_list(spec.get("file_structure"))
+        if path.replace("\\", "/").endswith((".py", ".md", ".txt", ".json"))
+    ]
+    for required in ("main.py", "README.md"):
+        if required not in file_structure:
+            file_structure.append(required)
+    if framework == "none" and "tests/test_main.py" not in file_structure:
+        file_structure.append("tests/test_main.py")
+    if framework != "none" and "requirements.txt" not in file_structure:
+        file_structure.append("requirements.txt")
 
     return {
         "project_name": project_name,
@@ -123,9 +132,9 @@ class SpecAgent:
             "project_name": _slugify(idea),
             "goal": idea.strip(),
             "target_user": "A developer or end user.",
-            "language": _infer_language(idea),
+            "language": "python",
             "framework": _infer_framework(idea),
-            "file_structure": ["main.py"],
+            "file_structure": ["main.py", "README.md", "tests/test_main.py"],
             "core_features": [
                 "Accept user input",
                 "Run the main flow tied to the idea",

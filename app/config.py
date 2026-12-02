@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -38,6 +39,8 @@ class AppConfig:
     workspace_root: Path | None = None
     generated_project_name: str = "generated_project"
     use_mock_llm: bool = False
+    api_key: str = ""
+    python_cmd: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.project_root = Path(self.project_root)
@@ -45,6 +48,10 @@ class AppConfig:
             self.workspace_root = self.project_root / "workspace"
         else:
             self.workspace_root = Path(self.workspace_root)
+        if not self.python_cmd:
+            from app.tools.python_env import find_python
+
+            self.python_cmd = find_python() or [sys.executable]
 
     @property
     def prompts_dir(self) -> Path:

@@ -26,10 +26,11 @@ PIPELINE_AGENTS = [
     "reviewer_agent",
 ]
 
+# Agent that starts a second cycle when the user asks for changes.
+REFINE_AGENT = "refiner_agent"
+
 # Future agents to show as TODO placeholders.
-TODO_AGENTS = [
-    "refiner_agent",
-]
+TODO_AGENTS: list[str] = []
 
 
 def discover_agent_files() -> list[str]:
@@ -69,6 +70,8 @@ def build_mermaid(discovered: list[str]) -> str:
         path = _file(stem)
         lines.append(f'    {stem}["{label}<br/><small>{path}</small> -- TODO"]:::todo')
 
+    lines.append(f'    {REFINE_AGENT}["{_label(REFINE_AGENT)}<br/><small>{_file(REFINE_AGENT)}</small>"]')
+    lines.append("    FEEDBACK([modifica richiesta])")
     lines.append("    END_OK([completato])")
     lines.append("    END_FAIL([halt: max retry])")
 
@@ -87,13 +90,14 @@ def build_mermaid(discovered: list[str]) -> str:
     lines.append('    reviewer_agent -- "retry < 3" --> builder_agent')
     lines.append('    reviewer_agent -- "retry >= 3" --> END_FAIL')
 
-    # -- future refiner placement ----------------------------------------
+    # -- refinement cycle -------------------------------------------------
     lines.append("")
-    lines.append('    reviewer_agent -. "futuro" .-> refiner_agent')
-    lines.append("    refiner_agent -.-> builder_agent")
+    lines.append("    END_OK -.-> FEEDBACK")
+    lines.append(f"    FEEDBACK --> {REFINE_AGENT}")
+    lines.append(f"    {REFINE_AGENT} --> builder_agent")
 
     # -- extra discovered agents not in the pipeline ---------------------
-    known = {*PIPELINE_AGENTS, *TODO_AGENTS}
+    known = {*PIPELINE_AGENTS, *TODO_AGENTS, REFINE_AGENT}
     extras = [s for s in discovered if s not in known]
     for stem in extras:
         label = _label(stem)

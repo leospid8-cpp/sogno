@@ -23,8 +23,8 @@ Required JSON shape:
 Rules:
 - produce at most 3 tasks
 - keep the plan simple
-- this v0 supports only these files: main.py, README.md, tests/test_main.py, optional requirements.txt
-- do not propose arbitrary files such as libro.py, biblioteca.py, package folders, or multi-file architectures
-- task 1 should cover the project scaffold
-- task 2 should cover the core logic in main.py
-- task 3 should cover README.md and tests/test_main.py
+- write titles and descriptions in the same language as the spec goal
+- use only the files listed in the spec file_structure
+- task 1 should cover the project scaffold (main.py and requirements.txt)
+- task 2 should cover the core logic (the other Python modules, or main.py if there are none)
+- task 3 should cover README.md and the tests

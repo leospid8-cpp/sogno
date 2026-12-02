@@ -1,22 +1,43 @@
-"""Reviewer agent."""
+"""Reviewer agent.
+
+The reviewer runs real checks on the generated project first (syntax, the
+main.py contract, a run of the program, the generated tests). Only when they
+all pass does it ask the model for a second opinion, and a "retry" from the
+model with concrete issues sends the task back to the builder.
+"""
 
 from __future__ import annotations
 
+import hashlib
+import os
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Any
 
-from app.agents.builder_agent import _find_main_api_issues
 from app.config import AppConfig
 from app.llm import GroqClient
 from app.state import ReviewReport, Task, WorkflowState
+from app.tools.contract import GUI_FRAMEWORKS, find_contract_issues
 from app.tools.prompt_loader import render_prompt
+from app.tools.python_env import NO_WINDOW, project_python, requirements_packages, venv_python
 from app.tools.text import read_text_file
 
+OUTPUT_LIMIT = 1500
 
-GUI_FRAMEWORKS = {"pygame", "tkinter", "wx", "qt", "pyqt", "pyqt5", "pyqt6", "pyside", "pyside2", "pyside6", "kivy", "pyglet"}
+
+def _tail(text: str, limit: int = OUTPUT_LIMIT) -> str:
+    text = text.strip()
+    return text if len(text) <= limit else "..." + text[-limit:]
+
+
+def _child_env() -> dict[str, str]:
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env.pop("PYTHONHOME", None)
+    env.pop("PYTHONPATH", None)
+    return env
 
 
 class ReviewerAgent:
@@ -26,117 +47,134 @@ class ReviewerAgent:
         self.llm = llm
         self.config = config
 
+    # -- helpers ---------------------------------------------------------
+
+    def _run(self, args: list[str], cwd: Path, timeout: int, stdin: str = "") -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            args,
+            cwd=cwd,
+            capture_output=True,
+            input=stdin,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+            env=_child_env(),
+            creationflags=NO_WINDOW,
+        )
+
     def _validate_python_file(self, path: Path) -> list[str]:
-        issues: list[str] = []
         try:
-            source = read_text_file(path)
-            compile(source, str(path), "exec")
+            compile(read_text_file(path), str(path), "exec")
         except SyntaxError as exc:
-            issues.append(f"Syntax error in {path.name}: {exc.msg}")
-        return issues
+            return [f"Syntax error in {path.name}: {exc.msg} (line {exc.lineno})."]
+        return []
 
     def _normalize_text_list(self, value: Any) -> list[str]:
         if not isinstance(value, list):
             return []
         normalized: list[str] = []
         for item in value:
-            if isinstance(item, str):
-                normalized.append(item)
+            if isinstance(item, str) and item.strip():
+                normalized.append(item.strip())
             elif isinstance(item, dict):
                 message = item.get("message")
-                if isinstance(message, str):
-                    normalized.append(message)
+                if isinstance(message, str) and message.strip():
+                    normalized.append(message.strip())
         return normalized
 
-    def _install_requirements(self, project_root: Path) -> list[str]:
-        """Install requirements.txt if present. Returns warnings (non-blocking)."""
-        warnings: list[str] = []
-        req_path = project_root / "requirements.txt"
-        if not req_path.exists():
-            return warnings
-        try:
-            completed = subprocess.run(
-                [sys.executable, "-m", "pip", "install", "-r", "requirements.txt", "--quiet"],
-                cwd=project_root,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=60,
-                check=False,
-            )
-            if completed.returncode != 0:
-                stderr = completed.stderr.strip() or "unknown error"
-                warnings.append(f"pip install failed (non-blocking): {stderr}")
-        except subprocess.TimeoutExpired:
-            warnings.append("pip install timed out after 60s (non-blocking).")
-        except OSError as exc:
-            warnings.append(f"pip install could not run (non-blocking): {exc}")
-        return warnings
+    def _prepare_environment(self, project_root: Path) -> list[str]:
+        """Create .venv and install requirements when the project needs packages.
 
-    def _run_generated_cli(self, project_root: Path) -> list[str]:
-        issues: list[str] = []
-        main_path = project_root / "main.py"
-        if not main_path.exists():
-            return issues
+        The packages go into the project's own environment, never into the
+        Python installed on the computer. Returns non-blocking warnings.
+        """
+        packages = requirements_packages(project_root)
+        if not packages:
+            return []
+
+        venv_dir = project_root / ".venv"
+        marker = venv_dir / ".requirements.sha256"
+        digest = hashlib.sha256("\n".join(sorted(packages)).encode("utf-8")).hexdigest()
+        if marker.is_file() and marker.read_text(encoding="utf-8").strip() == digest:
+            return []
 
         try:
-            completed = subprocess.run(
-                [sys.executable, "main.py", "--help"],
-                cwd=project_root,
-                capture_output=True,
-                input="\n",
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=20,
-                check=False,
+            if not venv_python(venv_dir).is_file():
+                created = self._run([*self.config.python_cmd, "-m", "venv", str(venv_dir)], project_root, 180)
+                if created.returncode != 0:
+                    return [f"Could not create the project environment: {_tail(created.stderr)}"]
+            installed = self._run(
+                [str(venv_python(venv_dir)), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", "requirements.txt"],
+                project_root,
+                300,
             )
         except subprocess.TimeoutExpired:
-            return ["Generated CLI timed out during reviewer execution."]
+            return ["Installing the requirements took too long (non-blocking)."]
         except OSError as exc:
-            return [f"Generated CLI could not be executed: {exc}"]
+            return [f"Installing the requirements could not run (non-blocking): {exc}"]
 
-        stderr = completed.stderr.strip()
-        stdout = completed.stdout.strip()
-        if "EOFError" in stderr or "EOF when reading a line" in stderr:
-            return issues
+        if installed.returncode != 0:
+            return [f"pip install failed (non-blocking): {_tail(installed.stderr) or 'unknown error'}"]
+        marker.write_text(digest, encoding="utf-8")
+        return []
 
-        parser_markers = ("usage:", "invalid choice", "unrecognized arguments")
-        combined_output = f"{stdout}\n{stderr}".lower()
-        if any(marker in combined_output for marker in parser_markers):
-            return issues
+    def _python(self, project_root: Path) -> list[str]:
+        return project_python(project_root, self.config.python_cmd)
+
+    def _run_cli_help(self, project_root: Path) -> list[str]:
+        """`python main.py --help` must print usage and exit with code 0."""
+        try:
+            completed = self._run([*self._python(project_root), "main.py", "--help"], project_root, 20)
+        except subprocess.TimeoutExpired:
+            return ["`python main.py --help` did not finish within 20 seconds (is it waiting for input?)."]
+        except OSError as exc:
+            return [f"The generated program could not be started: {exc}"]
 
         if completed.returncode != 0:
-            issues.append(f"Generated CLI is not executable: {stderr or 'no stderr output'}")
-        return issues
+            return [f"`python main.py --help` exited with code {completed.returncode}: {_tail(completed.stderr) or 'no error output'}"]
+        if "usage" not in completed.stdout.lower():
+            return ["`python main.py --help` must print the argparse usage text."]
+        return []
+
+    def _run_import_check(self, project_root: Path) -> list[str]:
+        """For windows and games: importing main.py must work and must not open the window."""
+        try:
+            completed = self._run(
+                [*self._python(project_root), "-c", "import main; assert callable(main.main)"],
+                project_root,
+                20,
+            )
+        except subprocess.TimeoutExpired:
+            return ["Importing main.py did not finish within 20 seconds: startup code must be inside main()."]
+        except OSError as exc:
+            return [f"The generated program could not be started: {exc}"]
+
+        if completed.returncode != 0:
+            return [f"Importing main.py failed: {_tail(completed.stderr) or 'no error output'}"]
+        return []
 
     def _run_generated_tests(self, project_root: Path) -> list[str]:
-        issues: list[str] = []
-        tests_path = project_root / "tests" / "test_main.py"
-        if not tests_path.exists():
-            return issues
-
+        if not (project_root / "tests").is_dir():
+            return []
         try:
-            completed = subprocess.run(
-                [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
-                cwd=project_root,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=30,
-                check=False,
+            completed = self._run(
+                [*self._python(project_root), "-m", "unittest", "discover", "-s", "tests"],
+                project_root,
+                60,
             )
         except subprocess.TimeoutExpired:
-            return ["Generated project tests timed out during reviewer validation."]
+            return ["The generated tests did not finish within 60 seconds."]
         except OSError as exc:
-            return [f"Generated project tests could not be executed: {exc}"]
+            return [f"The generated tests could not be started: {exc}"]
 
+        output = f"{completed.stdout}\n{completed.stderr}"
         if completed.returncode != 0:
-            stderr = completed.stderr.strip() or completed.stdout.strip() or "no test output"
-            issues.append(f"Generated project tests failed: {stderr}")
-        return issues
+            return [f"Generated tests failed: {_tail(output) or 'no test output'}"]
+        if "Ran 0 tests" in output:
+            return ["tests/ contains no runnable test."]
+        return []
 
     @staticmethod
     def _is_rate_limit_error(report: dict[str, Any]) -> bool:
@@ -148,15 +186,15 @@ class ReviewerAgent:
         summary = str(report.get("summary", ""))
         return any(m in summary for m in markers)
 
-    def _is_gui_framework(self, spec: dict[str, Any]) -> bool:
-        framework = str(spec.get("framework", "none")).lower()
-        return framework in GUI_FRAMEWORKS
+    # -- checks ----------------------------------------------------------
 
     def _local_validation(self, task: Task, builder_output: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
         issues: list[str] = []
+        warnings: list[str] = []
         checked: list[str] = []
         project_root = self.config.generated_project_dir
-        is_gui = self._is_gui_framework(spec)
+        framework = str(spec.get("framework", "none")).lower()
+        is_gui = framework in GUI_FRAMEWORKS
 
         if builder_output.get("builder_error"):
             issues.append(f"Builder error: {builder_output['builder_error']}")
@@ -166,48 +204,80 @@ class ReviewerAgent:
             checked.append(relative_path)
             if not file_path.exists():
                 issues.append(f"Missing expected file: {relative_path}")
-                continue
-            if file_path.suffix == ".py":
+            elif file_path.suffix == ".py" and relative_path != "main.py":
                 issues.extend(self._validate_python_file(file_path))
 
-        pip_warnings = self._install_requirements(project_root)
+        main_path = project_root / "main.py"
+        if not main_path.exists():
+            issues.append("Missing main.py.")
+        else:
+            checked.append("main.py")
+            issues.extend(find_contract_issues(read_text_file(main_path), framework))
 
-        if not is_gui:
-            main_path = project_root / "main.py"
-            if main_path.exists():
-                checked.append("main.py")
-                main_content = read_text_file(main_path)
-                issues.extend(self._validate_python_file(main_path))
-                issues.extend(_find_main_api_issues(main_content))
-                issues.extend(self._run_generated_cli(project_root))
-
-            tests_path = project_root / "tests" / "test_main.py"
-            if tests_path.exists():
-                checked.append("tests/test_main.py")
+        # Running anything only makes sense once the code is valid.
+        if not issues:
+            warnings.extend(self._prepare_environment(project_root))
+            if is_gui:
+                issues.extend(self._run_import_check(project_root))
+            else:
+                issues.extend(self._run_cli_help(project_root))
+            if not issues and (project_root / "tests").is_dir():
+                checked.append("tests/")
                 issues.extend(self._run_generated_tests(project_root))
 
         status = "approved" if not issues else "retry"
-        if is_gui:
-            summary = (
-                "Task passed syntax validation (GUI framework — execution and tests skipped)."
-                if not issues
-                else "Task needs another build attempt."
-            )
+        if issues:
+            summary = "Task needs another build attempt."
+        elif is_gui:
+            summary = "Code is valid, main.py respects the contract and imports cleanly; tests pass."
         else:
-            summary = (
-                "Task passed local validation, execution, and available generated tests."
-                if not issues
-                else "Task needs another build attempt."
-            )
+            summary = "Code is valid, main.py respects the contract, --help works and the tests pass."
         return {
             "task_id": task["id"],
             "status": status,
             "summary": summary,
             "issues": issues,
-            "warnings": pip_warnings,
+            "warnings": warnings,
             "suggestions": [],
             "files_checked": list(dict.fromkeys(checked)),
         }
+
+    def _model_review(self, task: Task, state: WorkflowState, local_report: dict[str, Any]) -> ReviewReport:
+        prompt = render_prompt(
+            "reviewer.txt",
+            task_json=task,
+            builder_output_json=state.get("last_builder_output", {}),
+            validation_json=local_report,
+            snapshot_json=self._snapshot(),
+        )
+        answer = self.llm.generate_json(prompt, local_report)
+        model_status = str(answer.get("status", "approved")).lower()
+        model_issues = self._normalize_text_list(answer.get("issues"))
+        suggestions = self._normalize_text_list(answer.get("suggestions"))
+
+        report: ReviewReport = dict(local_report)  # type: ignore[assignment]
+        report["summary"] = str(answer.get("summary") or local_report["summary"])
+        report["suggestions"] = suggestions
+
+        # The model's "retry" counts when it names concrete problems. On the
+        # last attempt a project that passes every real check is approved and
+        # the model's remarks are kept as suggestions, so an over-strict
+        # opinion alone cannot make a working project fail.
+        last_attempt = local_report["attempt"] >= self.config.max_task_retries
+        if model_status == "retry" and model_issues and not last_attempt:
+            report["status"] = "retry"
+            report["issues"] = [f"Reviewer: {issue}" for issue in model_issues]
+        else:
+            report["status"] = "approved"
+            report["suggestions"] = [*suggestions, *model_issues]
+        return report
+
+    def _snapshot(self) -> list[dict[str, str]]:
+        from app.tools.filesystem import read_project_snapshot
+
+        return read_project_snapshot(self.config.generated_project_dir, limit_chars=3000)
+
+    # -- node ------------------------------------------------------------
 
     def run(self, state: WorkflowState) -> dict[str, Any]:
         tasks = [dict(task) for task in state.get("tasks", [])]
@@ -229,26 +299,13 @@ class ReviewerAgent:
         local_report["attempt"] = state.get("attempt_count", 0) + 1
 
         if local_report["status"] == "retry":
-            review_report: ReviewReport = local_report
+            review_report: ReviewReport = local_report  # type: ignore[assignment]
         else:
-            prompt = render_prompt(
-                "reviewer.txt",
-                task_json=current_task,
-                builder_output_json=state.get("last_builder_output", {}),
-                validation_json=local_report,
-            )
-            review_report = self.llm.generate_json(prompt, local_report)
-            review_report.setdefault("task_id", current_task["id"])
-            review_report.setdefault("status", "approved")
-            review_report.setdefault("summary", local_report["summary"])
-            review_report["issues"] = local_report["issues"]
-            review_report["suggestions"] = self._normalize_text_list(review_report.get("suggestions"))
-            reviewer_notes = self._normalize_text_list(review_report.get("issues"))
-            if reviewer_notes:
-                review_report["suggestions"] = [*review_report["suggestions"], *reviewer_notes]
-            review_report["files_checked"] = local_report["files_checked"]
-            review_report["attempt"] = local_report["attempt"]
-            review_report["status"] = "approved"
+            try:
+                review_report = self._model_review(current_task, state, local_report)
+            except RuntimeError as exc:
+                review_report = dict(local_report)  # type: ignore[assignment]
+                review_report["suggestions"] = [f"Model review unavailable: {exc}"]
 
         logs = [*state.get("logs", []), f"Reviewer marked {current_task['id']} as {review_report['status']}."]
         attempt_count = state.get("attempt_count", 0)
@@ -277,9 +334,8 @@ class ReviewerAgent:
         is_rate_limit = self._is_rate_limit_error(review_report)
 
         if is_rate_limit:
-            logs.append("Rate limit detected in review — waiting 10s before single retry.")
+            logs.append("Rate limit detected in review: waiting 10s before a single retry.")
             time.sleep(10)
-            attempt_count = state.get("attempt_count", 0)
         else:
             attempt_count += 1
 

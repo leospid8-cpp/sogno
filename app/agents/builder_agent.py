@@ -7,15 +7,9 @@ from typing import Any
 from app.config import AppConfig
 from app.llm import GroqClient
 from app.state import Task, WorkflowState
+from app.tools.fallbacks import fallback_content
 from app.tools.filesystem import read_project_snapshot, write_project_files
 from app.tools.prompt_loader import render_prompt
-
-
-def _find_main_api_issues(content: str) -> list[str]:
-    issues: list[str] = []
-    if "add_subparser(" in content:
-        issues.append("Invalid argparse API detected: use add_parser(...) instead of add_subparser(...).")
-    return issues
 
 
 def _apply_known_main_fixes(content: str) -> str:
@@ -50,29 +44,7 @@ class BuilderAgent:
 
     def _fallback_content(self, path: str, spec: dict[str, Any]) -> str:
         """Generate minimal fallback content for a file based on spec."""
-        language = spec.get("language", "python")
-        goal = spec.get("goal", "Generated project")
-        project_name = spec.get("project_name", "project")
-
-        if path == "README.md":
-            return f"# {project_name}\n\n{goal}\n"
-        if path == "requirements.txt":
-            framework = spec.get("framework", "none")
-            if framework and framework != "none":
-                return f"{framework}\n"
-            return "# No external dependencies required.\n"
-        if language == "python" and path.endswith(".py"):
-            if "test" in path:
-                return (
-                    "import unittest\n\n\n"
-                    "class MainTests(unittest.TestCase):\n"
-                    "    def test_placeholder(self) -> None:\n"
-                    "        self.assertTrue(True)\n\n\n"
-                    'if __name__ == "__main__":\n'
-                    "    unittest.main()\n"
-                )
-            return f'"""{goal}."""\n\nprint("Hello from {project_name}")\n'
-        return f"// {goal}\n"
+        return fallback_content(path, spec)
 
     def _fallback_files(self, task: Task, spec: dict[str, Any]) -> list[dict[str, str]]:
         files = self._task_files(task, spec)
@@ -103,8 +75,6 @@ class BuilderAgent:
                 continue
             if path == "main.py":
                 content = _apply_known_main_fixes(content)
-            if path.endswith(".py") and not _validate_python_syntax(content, path):
-                content = fallback_map.get(path, content)
             normalized.append({"path": path, "content": content})
 
         if not normalized:

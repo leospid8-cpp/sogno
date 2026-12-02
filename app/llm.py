@@ -25,6 +25,29 @@ def _parse_retry_seconds(error_body: str) -> float:
     return 5.0
 
 
+GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models"
+
+
+def check_api_key(api_key: str, timeout: float = 15.0) -> tuple[bool, str]:
+    """Ask Groq for the model list to see whether the key works.
+
+    Returns (ok, reason) where reason is "ok", "invalid", "network" or "error".
+    """
+    try:
+        resp = httpx.get(
+            GROQ_MODELS_URL,
+            headers={"Authorization": f"Bearer {api_key.strip()}"},
+            timeout=timeout,
+        )
+    except httpx.HTTPError:
+        return False, "network"
+    if resp.status_code == 200:
+        return True, "ok"
+    if resp.status_code in (401, 403):
+        return False, "invalid"
+    return False, "error"
+
+
 class GroqClient:
     """Minimal JSON-oriented wrapper for the Groq chat completions API."""
 
@@ -81,7 +104,7 @@ class GroqClient:
         if self.config.use_mock_llm:
             return dict(fallback)
 
-        api_key = os.getenv("GROQ_API_KEY", "")
+        api_key = self.config.api_key or os.getenv("GROQ_API_KEY", "")
         if not api_key:
             raise RuntimeError(
                 "GROQ_API_KEY is not set. Export the variable or set GROQ_USE_MOCK=1 "

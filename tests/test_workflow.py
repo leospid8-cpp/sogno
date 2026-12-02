@@ -54,7 +54,11 @@ class WorkflowTests(unittest.TestCase):
 
         normalized = normalize_spec(raw_spec, "create a books cli with web dashboard")
         self.assertEqual(normalized["language"], "python")
-        self.assertEqual(normalized["framework"], "flask")
+        # The beta only builds what it can verify: Flask becomes a command line tool.
+        self.assertEqual(normalized["framework"], "none")
+        self.assertTrue(any("flask" in item for item in normalized["out_of_scope"]))
+        self.assertNotIn("templates/index.html", normalized["file_structure"])
+        self.assertIn("tests/test_main.py", normalized["file_structure"])
         self.assertEqual(len(normalized["core_features"]), 3)
         self.assertIn("Store books in a database", normalized["core_features"])
         self.assertIn("Expose a web admin panel", normalized["core_features"])

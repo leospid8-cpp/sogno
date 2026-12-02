@@ -42,5 +42,20 @@ Rules:
 - use the specified language and framework
 - keep the generated project functional and well-structured
 - be consistent with other files in the project (see the full file structure)
-- if writing Python, ensure valid syntax
-- if the project uses argparse, main.py should support --help
+- ensure valid Python syntax
+- if the previous review report lists issues, fix every one of them
+- main.py must define a top-level main() and end with:
+  if __name__ == "__main__":
+      raise SystemExit(main())
+- importing main.py must not start the program: put all startup code inside main()
+
+When framework is "none" (command line tool):
+- main.py must import argparse and define def main(argv=None) -> int
+- main(argv) must parse argv with argparse, so that "python main.py --help" prints usage and exits with code 0
+- never call input() in a way that blocks when stdin is empty; prefer subcommands and options
+- tests/test_main.py uses unittest, imports main and calls main.main([...]) with real arguments
+- tests must not depend on files left by previous runs: use tempfile for any data file
+
+When framework is "tkinter" or "pygame":
+- main.py must import that framework; requirements.txt lists pygame when it is used
+- the window must open only inside main()

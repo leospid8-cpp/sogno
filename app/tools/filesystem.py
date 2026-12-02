@@ -8,6 +8,25 @@ from typing import Any
 
 from app.tools.text import read_text_file
 
+# Folders and files that belong to the environment, not to the project.
+SKIPPED_DIRS = {".venv", ".sogno", "__pycache__", ".pytest_cache", ".git"}
+SKIPPED_SUFFIXES = {".pyc", ".pyo"}
+
+
+def project_files(project_root: Path) -> list[Path]:
+    """Files that make up the generated project, sorted, without .venv and caches."""
+    if not project_root.exists():
+        return []
+    result = []
+    for path in sorted(project_root.rglob("*")):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(project_root)
+        if any(part in SKIPPED_DIRS for part in relative.parts) or path.suffix in SKIPPED_SUFFIXES:
+            continue
+        result.append(path)
+    return result
+
 
 def _resolve_project_path(project_root: Path, relative_path: str) -> Path:
     normalized = Path(relative_path.replace("\\", "/"))
@@ -51,7 +70,10 @@ def read_project_snapshot(project_root: Path, limit_chars: int = 4000) -> list[d
     for path in sorted(project_root.rglob("*")):
         if not path.is_file():
             continue
-        relative_path = path.relative_to(project_root).as_posix()
+        relative = path.relative_to(project_root)
+        if any(part in SKIPPED_DIRS for part in relative.parts) or path.suffix in SKIPPED_SUFFIXES:
+            continue
+        relative_path = relative.as_posix()
         content = read_text_file(path)
         snapshot.append({"path": relative_path, "content": content[:limit_chars]})
     return snapshot
