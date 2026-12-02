@@ -32,6 +32,6 @@ Rules:
 - every blocking problem goes in "issues" as one concrete sentence the builder can act on
 - style remarks and nice-to-have ideas go in "suggestions", never in "issues"
 - judge only the files this task is responsible for, plus how they fit with the rest
-- for games, read the rules code carefully: a game must not end on its own after a few normal moves; check win and game-over conditions
+- for games, read the rules code carefully and check that win and game-over conditions follow the real rules; a short game is fine when the rules allow it (for example a quick checkmate), so report a problem only when the condition itself is wrong
 - for windows and games, check that buttons, timers and text are not drawn on top of the play area
 - keep the review concise
