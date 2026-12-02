@@ -105,6 +105,30 @@ class BackupRouteTests(unittest.TestCase):
         self.assertEqual(sent[-1][1], "other")
         self.assertEqual(config.groq_model, "other")
 
+    def test_output_limit_lowers_max_tokens(self) -> None:
+        otpm = json.dumps({"error": {"message": "Request too large for model `q` on output tokens per minute (OTPM): "
+                                                "Limit 1000, Requested 1024.", "code": "rate_limit_exceeded"}})
+        sizes = []
+
+        def answer(auth, model):
+            return (429, otpm) if not sizes or sizes[-1] > 1000 else (200, OK_TEXT)
+
+        sent = self._fake(lambda auth, model: answer(auth, model))
+        original = llm.httpx.post
+
+        def recording(url, json=None, headers=None, timeout=None):
+            sizes.append(json["max_tokens"])
+            return original(url, json=json, headers=headers, timeout=timeout)
+
+        llm.httpx.post = recording
+        GroqClient.output_limits.clear()
+        self.addCleanup(GroqClient.output_limits.clear)
+        config = AppConfig(project_root=Path.cwd(), api_key="main", groq_model="q")
+        self.assertIn("x = 1", GroqClient(config).generate_text("p", ""))
+        self.assertLessEqual(sizes[-1], 980)
+        self.assertEqual(GroqClient.output_limits["q"], 1000)
+        self.assertTrue(sent)
+
     def test_all_routes_used_is_a_clear_fatal_error(self) -> None:
         self._fake(lambda auth, model: (429, DAILY))
         config = AppConfig(project_root=Path.cwd(), api_key="main", api_keys=["main", "backup"], groq_model="m")

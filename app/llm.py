@@ -22,7 +22,7 @@ LOW_BUDGET_TOKENS = 3000
 CONTINUATION_TAIL_CHARS = 1200
 # Free-plan tokens-per-minute limit assumed until Groq tells the real one.
 DEFAULT_TOKEN_LIMIT = 8000
-MIN_ANSWER_TOKENS = 1024
+MIN_ANSWER_TOKENS = 256
 
 
 def _duration_seconds(text: str) -> float | None:
@@ -51,6 +51,7 @@ def _parse_retry_seconds(error_body: str, headers: Any = None) -> float:
 # Shared by every client in the program: which key and model pair is out of
 # quota until when, and when to pause before the next request.
 _exhausted_until: dict[tuple[str, str], float] = {}
+_NO_REASONING_PARAM: set[str] = set()
 _pause_until: dict[tuple[str, str], float] = {}
 
 
@@ -116,8 +117,8 @@ def check_api_key(api_key: str, timeout: float = 15.0) -> tuple[bool, str]:
 # program asks which ones the user's key can use and picks from this list.
 PREFERRED_MODELS = (
     "openai/gpt-oss-120b",
-    "qwen/qwen3.8-27b",
     "openai/gpt-oss-20b",
+    "qwen/qwen3.8-27b",
     "llama-3.3-70b-versatile",
     "llama-3.1-8b-instant",
 )
@@ -206,17 +207,35 @@ class GroqClient:
     # model -> tokens per minute allowed for one request, learned from errors.
     # On the free plan Groq counts the prompt plus max_tokens against it.
     token_limits: dict[str, int] = {}
+    # model -> output tokens per minute (some free models allow only 1000).
+    output_limits: dict[str, int] = {}
 
     def __init__(self, config: AppConfig) -> None:
         self.config = config
 
+    @staticmethod
+    def _light_reasoning(payload: dict[str, Any]) -> dict[str, Any]:
+        """gpt-oss models think before answering and the thinking counts as
+        tokens: ask for short thinking to save quota (dropped if refused)."""
+        if str(payload.get("model", "")).startswith("openai/gpt-oss"):
+            return {**payload, "reasoning_effort": "low"}
+        return payload
+
     def _fit_to_limit(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Lower max_tokens so prompt + answer stay under the known limit."""
-        limit = self.token_limits.get(str(payload.get("model")), DEFAULT_TOKEN_LIMIT)
+        model = str(payload.get("model"))
+        if "reasoning_effort" not in payload and model not in _NO_REASONING_PARAM:
+            payload = self._light_reasoning(payload)
+        elif not model.startswith("openai/gpt-oss"):
+            payload = {k: v for k, v in payload.items() if k != "reasoning_effort"}
+        limit = self.token_limits.get(model, DEFAULT_TOKEN_LIMIT)
         if not limit or "max_tokens" not in payload:
             return payload
         room = limit - estimate_tokens(payload) - 300
-        return {**payload, "max_tokens": max(MIN_ANSWER_TOKENS, min(payload["max_tokens"], room))}
+        answer = max(MIN_ANSWER_TOKENS, min(payload["max_tokens"], room))
+        if model in self.output_limits:
+            answer = min(answer, self.output_limits[model] - 20)
+        return {**payload, "max_tokens": answer}
 
     def _routes(self, first_key: str, model: str) -> list[tuple[str, str]]:
         """Key and model pairs to try, in order: the main key, then the backup
@@ -266,10 +285,14 @@ class GroqClient:
 
                 too_large = code == 413 or "request too large" in error_body.lower()
                 limits = parse_token_limit(error_body)
+                output_limit = "output tokens per minute" in error_body.lower()
                 if limits and too_large:
-                    self.token_limits[model] = limits[0]
-                if too_large and adjustments < 3:
-                    smaller = self._shrink_answer(payload, limits)
+                    if output_limit:
+                        self.output_limits[model] = limits[0]
+                    else:
+                        self.token_limits[model] = limits[0]
+                if too_large and adjustments < 4:
+                    smaller = self._shrink_answer(payload, limits, output_limit)
                     if smaller is not None:
                         # Ask for a shorter answer: the rest comes with continuation.
                         payload = smaller
@@ -296,6 +319,10 @@ class GroqClient:
                         time.sleep(wait)
                         continue
                     raise RuntimeError(f"Groq rate limit: retries exhausted. Groq said: {reason}") from exc
+                if code == 400 and "reasoning_effort" in error_body and "reasoning_effort" in payload:
+                    _NO_REASONING_PARAM.add(model)
+                    payload = {k: v for k, v in payload.items() if k != "reasoning_effort"}
+                    continue
                 if _is_json_mode_error(code, error_body) and "response_format" in payload and adjustments < 3:
                     # Some models reject JSON mode or fail its validation:
                     # ask again without it, the prompt already demands JSON.
@@ -325,9 +352,13 @@ class GroqClient:
             except httpx.HTTPError as exc:
                 raise RuntimeError(f"Groq request failed: {exc.__class__.__name__}.") from exc
 
-    def _shrink_answer(self, payload: dict[str, Any], limits: tuple[int, int] | None) -> dict[str, Any] | None:
+    def _shrink_answer(
+        self, payload: dict[str, Any], limits: tuple[int, int] | None, output_limit: bool = False
+    ) -> dict[str, Any] | None:
         current = int(payload.get("max_tokens") or JSON_MAX_TOKENS)
-        if limits:
+        if limits and output_limit:
+            target = limits[0] - 20
+        elif limits:
             target = current - (limits[1] - limits[0]) - 300
         else:
             target = current // 2
@@ -406,7 +437,13 @@ class GroqClient:
             {"role": "user", "content": prompt},
         ]
         parts: list[str] = []
-        for _ in range(max_continuations + 1):
+        pieces = 0
+        while True:
+            if self.output_limits.get(self.config.groq_model, 99999) < 4000:
+                max_continuations = max(max_continuations, 15)
+            if pieces > max_continuations:
+                break
+            pieces += 1
             payload = {
                 "model": self.config.groq_model,
                 "messages": messages,
