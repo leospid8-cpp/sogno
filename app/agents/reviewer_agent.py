@@ -312,6 +312,9 @@ class ReviewerAgent:
         else:
             report["status"] = "approved"
             report["suggestions"] = [*suggestions, *model_issues]
+            if model_status == "retry" and model_issues:
+                # Approved only because the attempts ran out: say so clearly.
+                report["concerns"] = model_issues
         return report
 
     def _snapshot(self, task: Task) -> str:

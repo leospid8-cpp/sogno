@@ -75,7 +75,7 @@ class WorkflowTests(unittest.TestCase):
         file_structure = ["main.py", "requirements.txt", "game.py", "player.py", "README.md"]
         tasks = build_fallback_tasks(file_structure)
         self.assertEqual(tasks[0]["files"], ["main.py", "requirements.txt"])
-        self.assertEqual(tasks[1]["files"], ["game.py", "player.py"])
+        self.assertEqual(tasks[1]["files"], ["game.py", "player.py", "main.py"])
         self.assertIn("README.md", tasks[2]["files"])
 
     def test_end_to_end_mock_workflow_generates_files_and_review(self) -> None:

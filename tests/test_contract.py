@@ -104,6 +104,7 @@ class ReviewerChecksTests(unittest.TestCase):
         report = self.reviewer._model_review({"id": "task-1"}, {}, dict(local))
         self.assertEqual(report["status"], "approved")
         self.assertTrue(report["suggestions"])
+        self.assertEqual(report["concerns"], ["The delete command is missing."])
 
     def test_snapshot_skips_environment_folders(self) -> None:
         (self.root / ".venv" / "Lib").mkdir(parents=True)

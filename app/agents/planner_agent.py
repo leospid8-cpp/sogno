@@ -36,6 +36,11 @@ def _distribute_files(file_structure: list[str]) -> dict[str, list[str]]:
         scaffold.append("requirements.txt")
     if "README.md" not in docs:
         docs.insert(0, "README.md")
+    # main.py is finished in the core step too: it is where the window, the
+    # drawing and the input live. Without it a game got its rules in logic.py
+    # but kept the empty window from the scaffold.
+    if core:
+        core.append("main.py")
 
     return {"scaffold": scaffold, "core": core, "docs": docs}
 

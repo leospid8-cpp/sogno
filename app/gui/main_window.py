@@ -224,6 +224,7 @@ class MainWindow(QMainWindow):
         self.python_cmd: list[str] = []
         self.process: QProcess | None = None
         self.current_file: str = ""
+        self.concerns: list[str] = []
 
         self.setWindowTitle("Spark2Code")
         self.resize(1320, 820)
@@ -524,6 +525,7 @@ class MainWindow(QMainWindow):
         self.project_dir = new_project_dir(self.settings.projects_path, idea)
         self.config = self._make_config(self.project_dir)
         self.state = dict(create_initial_state(idea, self.config))
+        self.concerns = []
         self.log.clear()
         self.output.clear()
         self.tasks.clear()
@@ -547,6 +549,7 @@ class MainWindow(QMainWindow):
         self.agent_rows["spec"].set_state("done")
         self.agent_rows["planner"].set_state("done")
         self.agent_rows["refiner"].set_state("active")
+        self.concerns = []
         self._log(f"Modifica richiesta: {feedback}", theme.ACCENT)
         self._launch(refine=True)
 
@@ -647,7 +650,16 @@ class MainWindow(QMainWindow):
         elif name == "reviewer":
             report = state.get("review_report", {})
             if report.get("status") == "approved":
-                self._log(f"Revisore: passo {report.get('task_id', '')} approvato, il programma parte e i test passano.", theme.OK)
+                if report.get("concerns"):
+                    concern = str(report["concerns"][0])
+                    self.concerns.append(concern)
+                    self._log(
+                        f"Revisore: passo {report.get('task_id', '')} accettato solo perché i tentativi sono finiti. "
+                        f"Problema rimasto: {concern}",
+                        theme.WARN,
+                    )
+                else:
+                    self._log(f"Revisore: passo {report.get('task_id', '')} approvato, il programma parte e i test passano.", theme.OK)
             else:
                 issues = report.get("issues", [])
                 first = str(issues[0]) if issues else "da rifare"
@@ -684,7 +696,14 @@ class MainWindow(QMainWindow):
             for row in self.agent_rows.values():
                 if row.current == "active":
                     row.set_state("done")
-            self._log("Fatto. Il programma ha superato tutti i controlli. Provalo nella scheda Prova.", theme.ACCENT)
+            if self.concerns:
+                self._log(
+                    f"Finito, ma con {len(self.concerns)} problema/i che il Revisore non ha visto risolti. "
+                    "Provalo nella scheda Prova e, se serve, chiedi una modifica qui sotto.",
+                    theme.WARN,
+                )
+            else:
+                self._log("Fatto. Il programma ha superato tutti i controlli. Provalo nella scheda Prova.", theme.ACCENT)
             self.tabs.setCurrentIndex(1)
         else:
             self._log(
