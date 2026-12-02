@@ -9,7 +9,7 @@ from app.llm import GroqClient, is_fatal_service_error
 from app.state import Task, WorkflowState
 from app.tools.fallbacks import fallback_content
 from app.tools.file_blocks import format_file_blocks, parse_file_blocks
-from app.tools.filesystem import read_project_snapshot, write_project_files
+from app.tools.filesystem import project_context, write_project_files
 from app.tools.prompt_loader import render_prompt
 
 
@@ -96,7 +96,8 @@ class BuilderAgent:
         tasks[task_index] = current_task
 
         spec = state["spec"]
-        snapshot = read_project_snapshot(self.config.generated_project_dir)
+        # Files of this step in full (they get rewritten), the others as an outline.
+        snapshot = project_context(self.config.generated_project_dir, self._task_files(current_task, spec))
         fallback = {
             "task_id": current_task["id"],
             "summary": f"Implemented {current_task['title']}.",

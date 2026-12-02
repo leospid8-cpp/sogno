@@ -16,6 +16,8 @@ from app.tools.json_utils import extract_json_payload
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 MAX_RETRIES = 3
 TEXT_MAX_TOKENS = 8000
+JSON_MAX_TOKENS = 2048
+MIN_ANSWER_TOKENS = 1024
 
 
 def _parse_retry_seconds(error_body: str) -> float:
@@ -96,9 +98,32 @@ def groq_error_message(body: str) -> str:
         error = json.loads(body).get("error", {})
         message = str(error.get("message") or body)
         code = error.get("code")
-        return f"{message} ({code})" if code else message
+        text = f"{message} ({code})" if code else message
     except (ValueError, AttributeError):
-        return body[:300]
+        text = body[:300]
+    return _without_account_data(text)
+
+
+def _without_account_data(text: str) -> str:
+    """Remove organization ids and account links from a Groq message."""
+    text = re.sub(r"\s*(in|for)\s+organization\s+`?[\w-]+`?", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\borg_[A-Za-z0-9]+\b", "", text)
+    text = re.sub(r"\s*service tier `?[\w-]+`?", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"Need more tokens\?.*$", "", text, flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(r"https?://\S+", "", text)
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
+def parse_token_limit(body: str) -> tuple[int, int] | None:
+    """(limit, requested) from a Groq 'tokens per minute' error, if present."""
+    match = re.search(r"Limit\s+(\d+),\s*Requested\s+(\d+)", body)
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def estimate_tokens(payload: dict) -> int:
+    """Rough token count of the messages (about 3.2 characters per token for code)."""
+    chars = sum(len(str(m.get("content", ""))) for m in payload.get("messages", []))
+    return int(chars / 3.2) + 50
 
 
 def _is_model_error(code: int, body: str) -> bool:
@@ -117,8 +142,20 @@ def _is_json_mode_error(code: int, body: str) -> bool:
 class GroqClient:
     """Minimal JSON-oriented wrapper for the Groq chat completions API."""
 
+    # model -> tokens per minute allowed for one request, learned from errors.
+    # On the free plan Groq counts the prompt plus max_tokens against it.
+    token_limits: dict[str, int] = {}
+
     def __init__(self, config: AppConfig) -> None:
         self.config = config
+
+    def _fit_to_limit(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Lower max_tokens so prompt + answer stay under the known limit."""
+        limit = self.token_limits.get(str(payload.get("model")))
+        if not limit or "max_tokens" not in payload:
+            return payload
+        room = limit - estimate_tokens(payload) - 300
+        return {**payload, "max_tokens": max(MIN_ANSWER_TOKENS, min(payload["max_tokens"], room))}
 
     def _call_api(self, payload: dict[str, Any], api_key: str) -> str:
         """Send a request to Groq, waiting and retrying on rate limits.
@@ -145,12 +182,16 @@ class GroqClient:
                 reason = groq_error_message(error_body)
 
                 too_large = code == 413 or "request too large" in error_body.lower()
-                if too_large and payload.get("max_tokens", 0) > 2000 and adjustments < 3:
-                    # On the free plan max_tokens counts towards the tokens-per-minute
-                    # limit: ask for less and rely on continuation.
-                    payload = {**payload, "max_tokens": payload["max_tokens"] // 2}
-                    adjustments += 1
-                    continue
+                limits = parse_token_limit(error_body)
+                if limits and (too_large or limits[1] > limits[0]):
+                    self.token_limits[str(payload.get("model"))] = limits[0]
+                if too_large and adjustments < 3:
+                    smaller = self._shrink_answer(payload, limits)
+                    if smaller is not None:
+                        # Ask for a shorter answer: the rest comes with continuation.
+                        payload = smaller
+                        adjustments += 1
+                        continue
                 if code == 429 and rate_limited < MAX_RETRIES:
                     rate_limited += 1
                     wait = min(_parse_retry_seconds(error_body) + 1.0, 60.0)
@@ -184,6 +225,16 @@ class GroqClient:
             except httpx.HTTPError as exc:
                 raise RuntimeError(f"Groq request failed: {exc.__class__.__name__}.") from exc
 
+    def _shrink_answer(self, payload: dict[str, Any], limits: tuple[int, int] | None) -> dict[str, Any] | None:
+        current = int(payload.get("max_tokens") or JSON_MAX_TOKENS)
+        if limits:
+            target = current - (limits[1] - limits[0]) - 300
+        else:
+            target = current // 2
+        if target < MIN_ANSWER_TOKENS:
+            return None
+        return {**payload, "max_tokens": target}
+
     def generate_json(self, prompt: str, fallback: dict[str, Any]) -> dict[str, Any]:
         if self.config.use_mock_llm:
             return dict(fallback)
@@ -205,8 +256,10 @@ class GroqClient:
                 {"role": "user", "content": prompt},
             ],
             "temperature": 0.2,
+            "max_tokens": JSON_MAX_TOKENS,
             "response_format": {"type": "json_object"},
         }
+        payload = self._fit_to_limit(payload)
 
         raw_body = self._call_api(payload, api_key)
 
@@ -260,6 +313,7 @@ class GroqClient:
                 "temperature": 0.2,
                 "max_tokens": TEXT_MAX_TOKENS,
             }
+            payload = self._fit_to_limit(payload)
             raw_body = self._call_api(payload, api_key)
             try:
                 choice = json.loads(raw_body)["choices"][0]

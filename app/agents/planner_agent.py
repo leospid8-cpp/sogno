@@ -59,7 +59,7 @@ def build_fallback_tasks(file_structure: list[str] | None = None) -> list[dict[s
     return [
         {
             "id": "task-1",
-            "title": "Create project scaffold",
+            "title": "Struttura del progetto",
             "description": "Create the base executable structure for the generated project.",
             "acceptance_criteria": [
                 "main.py exists",
@@ -72,7 +72,7 @@ def build_fallback_tasks(file_structure: list[str] | None = None) -> list[dict[s
         },
         {
             "id": "task-2",
-            "title": "Implement core logic",
+            "title": "Logica principale",
             "description": "Implement the core project logic across all source files.",
             "acceptance_criteria": task_2_criteria,
             "files": task_2_files,
@@ -81,7 +81,7 @@ def build_fallback_tasks(file_structure: list[str] | None = None) -> list[dict[s
         },
         {
             "id": "task-3",
-            "title": "Add docs and extras",
+            "title": "Documentazione e test",
             "description": "Write documentation, tests, and any remaining config or asset files.",
             "acceptance_criteria": [
                 "README.md exists",

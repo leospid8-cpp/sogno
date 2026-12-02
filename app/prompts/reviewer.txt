@@ -34,6 +34,6 @@ Rules:
 - judge only the files this task is responsible for, plus how they fit with the rest
 - for games, read the rules code carefully and check that win and game-over conditions follow the real rules; a short game is fine when the rules allow it (for example a quick checkmate), so report a problem only when the condition itself is wrong
 - for windows and games, check that buttons, timers and text are not drawn on top of the play area
-- the project files below are complete: never report that a file is cut or ends abruptly, the local checks already compiled it
+- the files of this task are complete: never report that a file is cut or ends abruptly, the local checks already compiled it; files marked "outline only" are summarized on purpose
 - write summary, issues and suggestions in Italian
 - keep the review concise

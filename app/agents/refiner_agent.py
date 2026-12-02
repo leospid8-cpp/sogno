@@ -6,7 +6,8 @@ from typing import Any
 
 from app.llm import GroqClient
 from app.state import WorkflowState
-from app.tools.filesystem import read_project_snapshot
+from app.tools.file_blocks import format_file_blocks
+from app.tools.filesystem import project_context, project_files
 from app.tools.prompt_loader import render_prompt
 
 
@@ -28,16 +29,16 @@ class RefinerAgent:
 
         from pathlib import Path
 
-        snapshot = read_project_snapshot(Path(workspace_dir)) if workspace_dir else []
-
-        existing_files = [item["path"] for item in snapshot]
+        root = Path(workspace_dir) if workspace_dir else None
+        snapshot = project_context(root) if root else []
+        existing_files = [p.relative_to(root).as_posix() for p in project_files(root)] if root else []
         fallback = {
             "summary": f"Apply user feedback: {feedback}",
             "files_to_modify": existing_files,
             "tasks": [
                 {
                     "id": "refine-1",
-                    "title": "Apply user feedback",
+                    "title": "Applica la modifica richiesta",
                     "description": feedback,
                     "files": existing_files,
                     "status": "pending",
@@ -52,7 +53,7 @@ class RefinerAgent:
             framework=spec.get("framework", "none"),
             user_feedback=feedback,
             spec_json=spec,
-            snapshot_json=snapshot,
+            snapshot_json=format_file_blocks(snapshot) if snapshot else "(no files)",
         )
 
         result = self.llm.generate_json(prompt, fallback)

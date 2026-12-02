@@ -37,3 +37,5 @@ Rules:
 - keep changes minimal and focused on the feedback
 - preserve existing functionality unless the feedback asks to change it
 - if the feedback is unclear, make your best interpretation
+- write summary, titles and descriptions in the same language as the user feedback
+- long files are shown as an outline only: that is enough to choose which files to change

@@ -290,7 +290,7 @@ class ReviewerAgent:
             task_json=task,
             builder_output_json=state.get("last_builder_output", {}),
             validation_json=local_report,
-            snapshot_json=self._snapshot(),
+            snapshot_json=self._snapshot(task),
         )
         answer = self.llm.generate_json(prompt, local_report)
         model_status = str(answer.get("status", "approved")).lower()
@@ -314,11 +314,13 @@ class ReviewerAgent:
             report["suggestions"] = [*suggestions, *model_issues]
         return report
 
-    def _snapshot(self) -> list[dict[str, str]]:
-        from app.tools.filesystem import read_project_snapshot
+    def _snapshot(self, task: Task) -> str:
+        from app.tools.file_blocks import format_file_blocks
+        from app.tools.filesystem import project_context
 
-        # The whole files: with a cut snapshot the model believed the code ended halfway.
-        return read_project_snapshot(self.config.generated_project_dir, limit_chars=40000)
+        # The files of this step whole (a cut file made the model believe the
+        # code ended halfway), the others as an outline to save tokens.
+        return format_file_blocks(project_context(self.config.generated_project_dir, list(task.get("files", []))))
 
     # -- node ------------------------------------------------------------
 

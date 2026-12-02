@@ -19,7 +19,7 @@ Current task:
 Previous review report (fix every issue it lists):
 {{review_json}}
 
-Current project files:
+Current project files (files of other steps may be shown as an outline only):
 {{snapshot_json}}
 
 OUTPUT FORMAT (plain text, no JSON):

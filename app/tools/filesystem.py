@@ -77,3 +77,35 @@ def read_project_snapshot(project_root: Path, limit_chars: int = 4000) -> list[d
         content = read_text_file(path)
         snapshot.append({"path": relative_path, "content": content[:limit_chars]})
     return snapshot
+
+
+def outline(content: str, max_lines: int = 60) -> str:
+    """The skeleton of a Python file: imports, constants, class and def lines."""
+    keep = []
+    for line in content.splitlines():
+        stripped = line.strip()
+        top_level_constant = line[:1].isupper() and "=" in line
+        if stripped.startswith(("import ", "from ", "class ", "def ", "async def ", "@")) or top_level_constant:
+            keep.append(line.rstrip())
+    if len(keep) > max_lines:
+        keep = keep[:max_lines] + ["# ..."]
+    return "# outline only: bodies omitted\n" + "\n".join(keep) + "\n"
+
+
+def project_context(project_root: Path, full_paths: list[str] | None = None, small_file_chars: int = 1500) -> list[dict[str, str]]:
+    """Project files for a prompt, kept small to respect the model's token limits.
+
+    Files in ``full_paths`` (and short files) are sent whole; the other Python
+    files are sent as an outline, the other long files are cut.
+    """
+    wanted = set(full_paths or [])
+    context = []
+    for item in read_project_snapshot(project_root, limit_chars=200_000):
+        path, content = item["path"], item["content"]
+        if path in wanted or len(content) <= small_file_chars:
+            context.append(item)
+        elif path.endswith(".py"):
+            context.append({"path": path, "content": outline(content)})
+        else:
+            context.append({"path": path, "content": content[:small_file_chars] + "\n[...]\n"})
+    return context
