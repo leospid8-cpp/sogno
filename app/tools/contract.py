@@ -105,3 +105,23 @@ def find_symbol_issues(source: str, filename: str) -> list[str]:
         f"{filename} draws special symbols ({sample}) that the default font cannot show (they appear as empty boxes): "
         "draw them with shapes or plain letters instead."
     ]
+
+
+def find_gui_test_issues(test_source: str, filename: str) -> list[str]:
+    """Windows and games: a test that calls main() opens the window and runs
+    the loop forever, so the tests never finish."""
+    try:
+        tree = ast.parse(test_source)
+    except SyntaxError:
+        return []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        called = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+        if called in {"main", "mainloop", "run_game", "game_loop"}:
+            return [
+                f"{filename} calls {called}(), which opens the window and runs the game loop forever, so the tests "
+                "never finish: test only the rule functions (for example in logic.py), never main() or the loop."
+            ]
+    return []

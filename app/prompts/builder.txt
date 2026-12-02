@@ -57,7 +57,7 @@ When framework is "tkinter" or "pygame":
 - the default font has no special symbols (chess pieces, arrows, emoji): never put them in strings, draw pieces and icons with shapes or plain letters
 - plan the window layout first: give buttons, timers and score their own area outside the play area (for example a side panel or a bar above or below), so nothing is drawn on top of the board
 - size the window to fit the play area plus the interface areas
-- tests must not open a window: test the logic functions only
+- tests must not open a window: never call main(), mainloop() or the game loop in tests, test the logic functions only (for example from logic.py)
 
 Games with Pygame:
 - one loop with pygame.time.Clock, events, update, draw and pygame.display.flip()

@@ -18,7 +18,7 @@ from typing import Any
 from app.config import AppConfig
 from app.llm import GroqClient
 from app.state import ReviewReport, Task, WorkflowState
-from app.tools.contract import GUI_FRAMEWORKS, find_contract_issues, find_symbol_issues
+from app.tools.contract import GUI_FRAMEWORKS, find_contract_issues, find_gui_test_issues, find_symbol_issues
 from app.tools.prompt_loader import render_prompt
 from app.tools.python_env import NO_WINDOW, project_python, requirements_packages, venv_python
 from app.tools.text import read_text_file
@@ -199,7 +199,10 @@ class ReviewerAgent:
                 60,
             )
         except subprocess.TimeoutExpired:
-            return ["The generated tests did not finish within 60 seconds."]
+            return [
+                "The generated tests did not finish within 60 seconds: a test is probably waiting for input "
+                "or running the program loop; test plain functions only."
+            ]
         except OSError as exc:
             return [f"The generated tests could not be started: {exc}"]
 
@@ -265,7 +268,11 @@ class ReviewerAgent:
                 issues.extend(self._run_cli_help(project_root))
             if not issues and (project_root / "tests").is_dir():
                 checked.append("tests/")
-                issues.extend(self._run_generated_tests(project_root))
+                if is_gui:
+                    for test_file in sorted((project_root / "tests").glob("*.py")):
+                        issues.extend(find_gui_test_issues(read_text_file(test_file), f"tests/{test_file.name}"))
+                if not issues:
+                    issues.extend(self._run_generated_tests(project_root))
 
         status = "approved" if not issues else "retry"
         if issues:
