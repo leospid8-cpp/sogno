@@ -5,9 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from app.config import AppConfig
-from app.llm import GroqClient
+from app.llm import GroqClient, is_fatal_service_error
 from app.state import Task, WorkflowState
 from app.tools.fallbacks import fallback_content
+from app.tools.file_blocks import format_file_blocks, parse_file_blocks
 from app.tools.filesystem import read_project_snapshot, write_project_files
 from app.tools.prompt_loader import render_prompt
 
@@ -61,7 +62,6 @@ class BuilderAgent:
             return fallback_files
 
         allowed_paths = set(self._task_files(task, spec))
-        fallback_map = {item["path"]: item["content"] for item in fallback_files}
         normalized: list[dict[str, str]] = []
 
         for item in builder_files:
@@ -77,13 +77,9 @@ class BuilderAgent:
                 content = _apply_known_main_fixes(content)
             normalized.append({"path": path, "content": content})
 
-        if not normalized:
-            return fallback_files
-
+        # Files the model left out are not replaced with placeholders: the
+        # reviewer reports them as missing and the builder gets another try.
         deduped: dict[str, str] = {item["path"]: item["content"] for item in normalized}
-        for path in allowed_paths:
-            if path not in deduped and path in fallback_map:
-                deduped[path] = fallback_map[path]
         return [{"path": path, "content": content} for path, content in deduped.items()]
 
     def run(self, state: WorkflowState) -> dict[str, Any]:
@@ -113,43 +109,58 @@ class BuilderAgent:
             spec_json=spec,
             task_json=current_task,
             review_json=state.get("review_report", {}),
-            snapshot_json=snapshot,
+            snapshot_json=format_file_blocks(snapshot) if snapshot else "(no files yet)",
             language=spec.get("language", "python"),
             framework=spec.get("framework", "none"),
             file_list=spec.get("file_structure", []),
             current_files=self._task_files(current_task, spec),
         )
 
+        task_files = self._task_files(current_task, spec)
         try:
-            builder_output = self.llm.generate_json(prompt, fallback)
-            normalized_files = self._normalize_builder_files(
-                current_task,
-                spec,
-                builder_output.get("files"),
-                fallback["files"],
-            )
-            written_files = write_project_files(
-                self.config.generated_project_dir,
-                normalized_files,
-            )
+            answer = self.llm.generate_text(prompt, format_file_blocks(fallback["files"], fallback["summary"]))
+            parsed, summary = parse_file_blocks(answer)
+            for item in parsed:
+                if not item["path"]:
+                    python_files = [f for f in task_files if f.endswith(".py") and "test" not in f]
+                    item["path"] = python_files[0] if len(python_files) == 1 else "main.py"
+            if not parsed:
+                raise ValueError("the answer contained no file in the requested format")
+            normalized_files = self._normalize_builder_files(current_task, spec, parsed, fallback["files"])
+            if not normalized_files:
+                raise ValueError("the answer contained none of the files of this step")
+            written_files = write_project_files(self.config.generated_project_dir, normalized_files)
             generated_files = sorted({*state.get("generated_files", []), *written_files})
-            summary = builder_output.get("summary", fallback["summary"])
             logs = [*state.get("logs", []), f"Builder finished {current_task['id']}."]
             last_builder_output = {
                 "task_id": current_task["id"],
-                "summary": summary,
+                "summary": summary or fallback["summary"],
                 "files": [{"path": path} for path in written_files],
-                "notes": builder_output.get("notes", []),
+                "notes": [],
             }
-        except Exception as exc:
+        except RuntimeError as exc:
+            if is_fatal_service_error(str(exc)):
+                # Wrong key, retired model, no network: retrying cannot help.
+                raise
             generated_files = state.get("generated_files", [])
-            logs = [*state.get("logs", []), f"Builder error on {current_task['id']}: {exc}"]
+            logs = [*state.get("logs", []), f"Builder service error on {current_task['id']}: {exc}"]
             last_builder_output = {
                 "task_id": current_task["id"],
-                "summary": "Builder failed before files were written.",
+                "summary": "The AI service did not return usable code.",
                 "files": [],
                 "notes": [],
                 "builder_error": str(exc),
+                "service_error": True,
+            }
+        except ValueError as exc:
+            generated_files = state.get("generated_files", [])
+            logs = [*state.get("logs", []), f"Builder format error on {current_task['id']}: {exc}"]
+            last_builder_output = {
+                "task_id": current_task["id"],
+                "summary": "The answer could not be read.",
+                "files": [],
+                "notes": [],
+                "builder_error": f"{exc}. Use the === FILE: path === ... === END FILE === format.",
             }
 
         return {

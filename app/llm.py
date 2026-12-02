@@ -15,6 +15,7 @@ from app.tools.json_utils import extract_json_payload
 
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 MAX_RETRIES = 3
+TEXT_MAX_TOKENS = 16000
 
 
 def _parse_retry_seconds(error_body: str) -> float:
@@ -206,3 +207,57 @@ class GroqClient:
             raise RuntimeError(
                 "Groq returned an invalid model response: expected JSON text in message content."
             ) from exc
+
+    def generate_text(self, prompt: str, fallback: str, max_continuations: int = 2) -> str:
+        """Plain text answer (used for code, which does not fit well inside JSON).
+
+        When the answer is cut because it reached the length limit, the model
+        is asked to continue from where it stopped, up to ``max_continuations``
+        times, and the pieces are joined.
+        """
+        if self.config.use_mock_llm:
+            return fallback
+
+        api_key = self.config.api_key or os.getenv("GROQ_API_KEY", "")
+        if not api_key:
+            raise RuntimeError(
+                "GROQ_API_KEY is not set. Export the variable or set GROQ_USE_MOCK=1 "
+                "for deterministic local tests."
+            )
+
+        messages: list[dict[str, str]] = [
+            {"role": "system", "content": "You are a senior Python developer. Follow the output format exactly."},
+            {"role": "user", "content": prompt},
+        ]
+        parts: list[str] = []
+        for _ in range(max_continuations + 1):
+            payload = {
+                "model": self.config.groq_model,
+                "messages": messages,
+                "temperature": 0.2,
+                "max_tokens": TEXT_MAX_TOKENS,
+            }
+            raw_body = self._call_api(payload, api_key)
+            try:
+                choice = json.loads(raw_body)["choices"][0]
+            except (json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
+                raise RuntimeError("Groq returned an invalid response payload.") from exc
+            content = (choice.get("message") or {}).get("content") or ""
+            parts.append(content)
+            if choice.get("finish_reason") != "length":
+                break
+            messages = [
+                *messages,
+                {"role": "assistant", "content": content},
+                {"role": "user", "content": "Your answer was cut off. Continue exactly where you stopped, with no repetition and no comments."},
+            ]
+        return "".join(parts)
+
+
+def is_fatal_service_error(message: str) -> bool:
+    """Errors where trying again cannot help: the run must stop and tell the user."""
+    lower = message.lower()
+    return any(
+        marker in lower
+        for marker in ("authentication failed", "model not found", "not reachable", "retries exhausted", "groq_api_key is not set")
+    )

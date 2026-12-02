@@ -604,7 +604,10 @@ class MainWindow(QMainWindow):
             out = state.get("last_builder_output", {})
             files = ", ".join(f.get("path", "") for f in out.get("files", []))
             if out.get("builder_error"):
-                self._log(f"Costruttore: errore ({out['builder_error']})", theme.ERROR)
+                if out.get("service_error"):
+                    self._log("Costruttore: Groq non ha restituito codice utilizzabile, riprovo.", theme.WARN)
+                else:
+                    self._log("Costruttore: la risposta non era nel formato giusto, riprovo.", theme.WARN)
             else:
                 self._log(f"Costruttore: ho scritto {files or 'nessun file'}.")
         elif name == "reviewer":
@@ -614,7 +617,11 @@ class MainWindow(QMainWindow):
             else:
                 issues = report.get("issues", [])
                 first = str(issues[0]) if issues else "da rifare"
-                self._log(f"Revisore: rimandato al Costruttore (tentativo {report.get('attempt', '?')}): {first[:300]}", theme.WARN)
+                if first.startswith(("AI service error", "Builder error")):
+                    first = "il Costruttore non ha prodotto codice in questo tentativo"
+                elif len(first) > 160:
+                    first = first[:160].rsplit(" ", 1)[0] + "... (dettagli nella scheda Revisione)"
+                self._log(f"Revisore: rimandato al Costruttore (tentativo {report.get('attempt', '?')}): {first}", theme.WARN)
             if state.get("halt_reason"):
                 rows["reviewer"].set_state("error")
             elif state.get("current_task_index", 0) < len(state.get("tasks", [])):

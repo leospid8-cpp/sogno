@@ -197,7 +197,10 @@ class ReviewerAgent:
         is_gui = framework in GUI_FRAMEWORKS
 
         if builder_output.get("builder_error"):
-            issues.append(f"Builder error: {builder_output['builder_error']}")
+            if builder_output.get("service_error"):
+                issues.append(f"AI service error, not a code problem: {builder_output['builder_error']}")
+            else:
+                issues.append(f"Builder error: {builder_output['builder_error']}")
 
         for relative_path in task.get("files", []):
             file_path = project_root / relative_path
