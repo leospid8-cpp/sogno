@@ -155,5 +155,30 @@ class ModelChoiceTests(unittest.TestCase):
         self.assertTrue(_is_json_mode_error(400, '{"error":{"code":"json_validate_failed"}}'))
 
 
+class GameCheckTests(unittest.TestCase):
+    def test_chess_symbols_are_reported(self) -> None:
+        from app.tools.contract import find_symbol_issues
+
+        self.assertTrue(find_symbol_issues('PIECES = {"K": "\u2654"}\n', "main.py"))
+        # The escape written in the source, not the symbol itself.
+        self.assertTrue(find_symbol_issues('PIECES = {"K": "\\u265a"}\n', "main.py"))
+        self.assertEqual(find_symbol_issues('label = "Re bianco: K"  # \u2654 in a comment\n', "main.py"), [])
+
+    def test_game_crash_at_start_is_caught(self) -> None:
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            config = AppConfig(project_root=Path.cwd(), workspace_root=tmp, use_mock_llm=True)
+            config.ensure_directories()
+            root = config.generated_project_dir
+            (root / "main.py").write_text("raise RuntimeError('boom at start')\n", encoding="utf-8")
+            reviewer = ReviewerAgent(GroqClient(config), config)
+            issues = reviewer._run_game_smoke(root, seconds=10)
+            self.assertTrue(issues and "boom at start" in issues[0])
+            (root / "main.py").write_text("import time\ntime.sleep(30)\n", encoding="utf-8")
+            self.assertEqual(reviewer._run_game_smoke(root, seconds=1.5), [])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

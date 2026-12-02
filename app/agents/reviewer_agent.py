@@ -18,7 +18,7 @@ from typing import Any
 from app.config import AppConfig
 from app.llm import GroqClient
 from app.state import ReviewReport, Task, WorkflowState
-from app.tools.contract import GUI_FRAMEWORKS, find_contract_issues
+from app.tools.contract import GUI_FRAMEWORKS, find_contract_issues, find_symbol_issues
 from app.tools.prompt_loader import render_prompt
 from app.tools.python_env import NO_WINDOW, project_python, requirements_packages, venv_python
 from app.tools.text import read_text_file
@@ -160,6 +160,35 @@ class ReviewerAgent:
             return [f"Importing main.py failed: {_tail(completed.stderr) or 'no error output'}"]
         return []
 
+    def _run_game_smoke(self, project_root: Path, seconds: float = 4.0) -> list[str]:
+        """Pygame only: start the game without a screen for a few seconds.
+
+        A crash at startup (a wrong font call, a typo in the drawing code)
+        shows up here; a game still running after the wait is fine.
+        """
+        try:
+            process = subprocess.Popen(
+                [*self._python(project_root), "main.py"],
+                cwd=project_root,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                stdin=subprocess.DEVNULL,
+                env=_child_env(),
+                creationflags=NO_WINDOW,
+            )
+        except OSError as exc:
+            return [f"The game could not be started: {exc}"]
+        try:
+            _out, err = process.communicate(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate()
+            return []
+        if process.returncode != 0:
+            text = err.decode("utf-8", errors="replace")
+            return [f"The game crashed right after starting: {_tail(text) or 'no error output'}"]
+        return []
+
     def _run_generated_tests(self, project_root: Path) -> list[str]:
         if not (project_root / "tests").is_dir():
             return []
@@ -221,12 +250,17 @@ class ReviewerAgent:
         else:
             checked.append("main.py")
             issues.extend(find_contract_issues(read_text_file(main_path), framework))
+        if is_gui:
+            for path in sorted(project_root.glob('*.py')):
+                issues.extend(find_symbol_issues(read_text_file(path), path.name))
 
         # Running anything only makes sense once the code is valid.
         if not issues:
             warnings.extend(self._prepare_environment(project_root))
             if is_gui:
                 issues.extend(self._run_import_check(project_root))
+                if not issues and framework == "pygame":
+                    issues.extend(self._run_game_smoke(project_root))
             else:
                 issues.extend(self._run_cli_help(project_root))
             if not issues and (project_root / "tests").is_dir():

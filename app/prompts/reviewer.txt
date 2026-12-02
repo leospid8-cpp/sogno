@@ -32,4 +32,6 @@ Rules:
 - every blocking problem goes in "issues" as one concrete sentence the builder can act on
 - style remarks and nice-to-have ideas go in "suggestions", never in "issues"
 - judge only the files this task is responsible for, plus how they fit with the rest
+- for games, read the rules code carefully: a game must not end on its own after a few normal moves; check win and game-over conditions
+- for windows and games, check that buttons, timers and text are not drawn on top of the play area
 - keep the review concise

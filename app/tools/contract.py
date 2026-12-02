@@ -70,3 +70,38 @@ def find_contract_issues(content: str, framework: str = "none") -> list[str]:
         if not params or params[0] != "argv":
             issues.append("main() must accept an argv parameter: def main(argv=None) -> int.")
     return issues
+
+
+def _is_special_symbol(char: str) -> bool:
+    code = ord(char)
+    # Arrows, technical and miscellaneous symbols, chess pieces, dingbats, emoji.
+    return 0x2190 <= code <= 0x2BFF or code >= 0x1F000
+
+
+def find_symbol_issues(source: str, filename: str) -> list[str]:
+    """Windows and games: special symbols in strings usually show as empty boxes,
+    because the default font (pygame.font.Font(None, ...)) does not contain them."""
+    import io
+    import tokenize
+
+    found: set[str] = set()
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            if token.type == tokenize.STRING:
+                found.update(ch for ch in token.string if _is_special_symbol(ch))
+                # Escapes such as "♔" become the symbol only once evaluated.
+                try:
+                    value = ast.literal_eval(token.string)
+                except (ValueError, SyntaxError):
+                    value = None
+                if isinstance(value, str):
+                    found.update(ch for ch in value if _is_special_symbol(ch))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return []
+    if not found:
+        return []
+    sample = " ".join(sorted(found)[:6])
+    return [
+        f"{filename} draws special symbols ({sample}) that the default font cannot show (they appear as empty boxes): "
+        "draw them with shapes or plain letters instead."
+    ]

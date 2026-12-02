@@ -54,10 +54,13 @@ When framework is "tkinter" or "pygame":
 - main.py must import that framework; requirements.txt lists pygame when it is used
 - the window must open only inside main()
 - there are no image, sound or font files: draw everything with shapes and use the default font (pygame.font.Font(None, size))
-- the default font has no special symbols: draw pieces and icons with shapes or plain letters
+- the default font has no special symbols (chess pieces, arrows, emoji): never put them in strings, draw pieces and icons with shapes or plain letters
+- plan the window layout first: give buttons, timers and score their own area outside the play area (for example a side panel or a bar above or below), so nothing is drawn on top of the board
+- size the window to fit the play area plus the interface areas
 - tests must not open a window: test the logic functions only
 
 Games with Pygame:
 - one loop with pygame.time.Clock, events, update, draw and pygame.display.flip()
 - show the score or the state on screen, a game over state and a way to restart (for example the R key) or quit (Esc)
 - keep the game logic (movement, rules, collisions, score) in plain functions or classes that can be tested without opening a window
+- tests must check the real rules with concrete situations: the game is not over at the start, a normal first move keeps it going, and each win, loss or game-over condition happens only in a situation built on purpose for it
