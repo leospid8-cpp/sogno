@@ -19,6 +19,9 @@ TEXT_MAX_TOKENS = 6000
 JSON_MAX_TOKENS = 1024
 RATE_LIMIT_WAITS = 8
 LOW_BUDGET_TOKENS = 3000
+CONTINUATION_TAIL_CHARS = 1200
+# Free-plan tokens-per-minute limit assumed until Groq tells the real one.
+DEFAULT_TOKEN_LIMIT = 8000
 MIN_ANSWER_TOKENS = 1024
 
 
@@ -209,7 +212,7 @@ class GroqClient:
 
     def _fit_to_limit(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Lower max_tokens so prompt + answer stay under the known limit."""
-        limit = self.token_limits.get(str(payload.get("model")))
+        limit = self.token_limits.get(str(payload.get("model")), DEFAULT_TOKEN_LIMIT)
         if not limit or "max_tokens" not in payload:
             return payload
         room = limit - estimate_tokens(payload) - 300
@@ -381,7 +384,7 @@ class GroqClient:
                 "Groq returned an invalid model response: expected JSON text in message content."
             ) from exc
 
-    def generate_text(self, prompt: str, fallback: str, max_continuations: int = 2) -> str:
+    def generate_text(self, prompt: str, fallback: str, max_continuations: int = 4) -> str:
         """Plain text answer (used for code, which does not fit well inside JSON).
 
         When the answer is cut because it reached the length limit, the model
@@ -422,10 +425,22 @@ class GroqClient:
                 raise RuntimeError(f"Groq returned an empty answer (finish_reason: {choice.get('finish_reason')}).")
             if choice.get("finish_reason") != "length":
                 break
+            # Only the end of what was written goes back to the model: sending
+            # the whole partial answer again would break the tokens-per-minute
+            # limit of the free plan.
+            tail = "".join(parts)[-CONTINUATION_TAIL_CHARS:]
             messages = [
-                *messages,
-                {"role": "assistant", "content": content},
-                {"role": "user", "content": "Your answer was cut off. Continue exactly where you stopped, with no repetition and no comments."},
+                messages[0],
+                messages[1],
+                {
+                    "role": "user",
+                    "content": (
+                        "Your previous answer was cut off because it was too long. These are its last characters:\n"
+                        f"<<<\n{tail}\n>>>\n"
+                        "Continue the text exactly after those characters, in the same format, "
+                        "with no repetition and no comments."
+                    ),
+                },
             ]
         return "".join(parts)
 
