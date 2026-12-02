@@ -457,7 +457,7 @@ class GroqClient:
             except (json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
                 raise RuntimeError("Groq returned an invalid response payload.") from exc
             content = (choice.get("message") or {}).get("content") or ""
-            parts.append(content)
+            parts.append(_without_overlap("".join(parts), content) if parts else content)
             if not content.strip() and choice.get("finish_reason") != "length":
                 raise RuntimeError(f"Groq returned an empty answer (finish_reason: {choice.get('finish_reason')}).")
             if choice.get("finish_reason") != "length":
@@ -489,3 +489,16 @@ def is_fatal_service_error(message: str) -> bool:
         marker in lower
         for marker in ("authentication failed", "model not found", "not reachable", "retries exhausted", "groq_api_key is not set", "too large")
     )
+
+
+def _without_overlap(previous: str, piece: str, window: int = 400) -> str:
+    """A continuation often repeats the last characters it was shown: drop the
+    repeated part so the joined code has no duplicated or broken lines."""
+    tail = previous[-window:]
+    for size in range(min(len(tail), len(piece)), 8, -1):
+        if piece[:size].strip() and len(piece[:size].strip()) >= 8 and tail.endswith(piece[:size]):
+            return piece[size:]
+    stripped = piece.lstrip("\n")
+    if previous.endswith("\n") or not stripped:
+        return stripped
+    return piece
